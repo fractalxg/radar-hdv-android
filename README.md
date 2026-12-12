@@ -29,6 +29,16 @@ Em **Leitura**, o botão **Conferir sem painel** no topo captura uma prévia de 
 4. Substitua o valor final por `12500` e toque em **Aplicar correções**. Repita o teste com a mesma entrada. **Leitura** também aplica a correção. Altere o texto para `Preço: 12.900 kamas` e confira que o novo preço permanece intacto.
 5. Para desfazer, reproduza a entrada e toque em **Esquecer correção**. O app guarda o valor corrigido associado ao campo, à regex e ao hash do texto original. O treino não insere itens no catálogo nem altera o modelo de OCR.
 
+## Localizar uma área móvel
+
+1. Crie a área **Item** com o formato e o tamanho desejados. Inclua detalhes visuais estáveis, como o ícone ou a moldura. Salve as subáreas.
+2. Em **Treinar**, toque em **Memorizar** se o Item estiver na posição original. Se já mudou de lugar, use **Ajustar na tela**, arraste o centro até o alvo e confirme em **Memorizar**. Os cantos também permitem redimensionar.
+3. Desloque o Item mantendo o tamanho. A busca compara amostras de cor com a tela atual. Quando há uma localização única, a borda acompanha o alvo e o painel mostra X e Y em pixels a partir do canto superior esquerdo.
+4. A posição em **Treinar** muda ao vivo. Use **Nova captura de teste** para renovar os valores congelados. Em **Leitura**, os recortes internos acompanham a posição detectada automaticamente. Se a posição não for confirmada, a leitura desse conjunto é suspensa.
+5. Afaste o painel para não cobrir o alvo. Mudanças de escala ou de aparência podem exigir nova calibração. Evite áreas uniformes e imagens repetidas. **Desativar busca** remove a referência e volta ao recorte fixo.
+
+A referência visual é uma amostra de até 320 pixels da área escolhida. Fica no armazenamento privado do app e é removida ao desativar a busca ou excluir a área.
+
 ## Desenvolvimento
 
 Kotlin, Jetpack Compose e Material 3 nas telas. O serviço do WindowManager mantém uma janela Android Views para o painel e a calibração. O painel de início usa duas colunas quando há largura suficiente. A base de captura, OCR e armazenamento vem do RPGOverlay. A atualização segue a [referência do Caderno](https://github.com/fractalxg/caderno-android/tree/v1.15.1).
