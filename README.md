@@ -1,13 +1,17 @@
 # Radar HDV
 
-Assistente Android para acompanhar anúncios e preços no mercado de Dofus Touch. A leitura usa MediaProjection e ML Kit no aparelho. Room guarda itens, miniaturas, características e preços. O app não controla os toques do jogo.
+Leitor flutuante de regiões da tela para Android. Cada identificação tem nome, tipo, posição e tamanho. O app usa MediaProjection e ML Kit no próprio aparelho. A versão 1.1 substitui a detecção automática do mercado pelo editor manual. O catálogo anterior continua acessível.
 
-## Primeira sessão
+## Teste de calibração
 
-1. Toque em **Iniciar assistente** e autorize a janela flutuante e a captura de tela. Evite mostrar dados privados durante a captura.
-2. Abra um item no mercado. Arraste o cabeçalho do painel para reposicionar ou toque em − para recolher.
-3. Use **Encerrar sessão** na tela inicial para interromper a captura e a janela. Em **Catálogo**, busque um item para consultar lotes, características e anúncios.
-4. Em **Configurações**, ajuste o intervalo de leitura ou calibre as regiões do OCR. Durante a calibração o registro fica suspenso. A precisão depende da resolução, do idioma e da escala do jogo.
+1. Toque em **Abrir painel flutuante** e autorize sobreposição e captura da tela inteira. Não mostre dados privados durante a captura.
+2. Volte ao jogo ou à tela de teste e abra **Áreas → Criar área**. Informe um nome único, por exemplo Preço. Escolha **Texto OCR** ou **Imagem**, depois retângulo ou quadrado.
+3. Toque em **Desenhar na tela** e arraste na diagonal. Arraste o centro para mover e os cantos para redimensionar. O cabeçalho do painel também pode ser arrastado. Durante o desenho, os toques ficam no editor até conferir ou cancelar.
+4. Toque em **Conferir**. Veja o recorte e, para texto, a transcrição. Use as setas para mover um pixel e os controles de largura e altura para refinar. Se a janela cobrir o alvo, toque em **Conferir sem painel** para uma prévia fixa. Volte ao vivo para retomar as leituras.
+5. Toque em **Salvar** para ir a **Leitura**. Crie outra área de imagem, altere o conteúdo no jogo e confira os dois resultados. Toque em **Calibrar** para revisar uma área.
+6. Encerre pelo × ou pela tela inicial. Ao reabrir, confira se o painel começa em **Leitura** com as duas áreas. As áreas ficam associadas à orientação da tela. Salve antes de girar o aparelho.
+
+Apenas as definições das áreas são persistidas. As imagens e os textos da sessão ficam em memória. O painel recolhido suspende o processamento e mantém a autorização de captura até o encerramento. O intervalo é ajustável em Configurações.
 
 ## Desenvolvimento
 

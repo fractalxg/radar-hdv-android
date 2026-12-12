@@ -6,8 +6,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
-import android.graphics.Rect
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Binder
@@ -17,7 +15,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.rpgoverlay.R
 import com.example.rpgoverlay.RPGOverlayApp
-import com.google.mlkit.vision.text.Text
 
 class ScreenCaptureService : Service() {
 
@@ -109,6 +106,7 @@ class ScreenCaptureService : Service() {
                         if (captureManager === newManager) {
                             captureManager = null
                             mediaProjection = null
+                            stopSelf()
                         }
                     }
                 )
@@ -122,19 +120,9 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    suspend fun captureRoi(roi: Rect? = null): Text? {
-        val manager = captureManager ?: return null
-        if (!manager.isManagerAlive()) return null
-        return manager.captureAndRecognize(roi)
-    }
-
-    suspend fun <T> captureWithBitmap(
-        roi: Rect? = null,
-        block: suspend (Bitmap, Text) -> T
-    ): T? {
-        val manager = captureManager ?: return null
-        if (!manager.isManagerAlive()) return null
-        return manager.captureWithBitmap(roi, block)
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        runCatching { captureManager?.resize() }.onFailure { stopSelf() }
     }
 
     private fun createNotification(): Notification {

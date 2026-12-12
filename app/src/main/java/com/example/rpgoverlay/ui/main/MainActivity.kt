@@ -32,7 +32,11 @@ class MainActivity : ComponentActivity() {
             !Settings.canDrawOverlays(this) -> overlay.launch(Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             !ScreenCaptureService.isReady -> projection.launch(
-                getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+                getSystemService(MediaProjectionManager::class.java).let { manager ->
+                    if (android.os.Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(
+                        android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                    else manager.createScreenCaptureIntent()
+                })
             else -> FloatingOverlayService.start(this)
         }
     }

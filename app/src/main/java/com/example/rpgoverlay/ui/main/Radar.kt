@@ -25,6 +25,7 @@ import com.example.rpgoverlay.data.local.entity.*
 import com.example.rpgoverlay.service.capture.ScreenCaptureService
 import com.example.rpgoverlay.service.overlay.FloatingOverlayService
 import com.google.gson.Gson
+import com.example.rpgoverlay.service.overlay.AreaStore
 import kotlinx.coroutines.*
 import java.io.File
 
@@ -67,10 +68,10 @@ internal fun Radar(db: AppDatabase, notification: Long, start: () -> Unit, stop:
                     TextButton({ selected = null }) { Text("←  Catálogo") }
                     Details(db, detail) { selected = null }
                 } else {
-                    Text(listOf("Visão geral", "Catálogo", "Configurações")[page],
+                    Text(listOf("Minhas áreas", "Catálogo", "Configurações")[page],
                         style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                     when (page) {
-                        0 -> Home(records, updates, start, stop) { page = 1; selected = it }
+                        0 -> Home(updates, start, stop)
                         1 -> Catalog(db, records) { selected = it }
                         else -> Preferences(updates)
                     }
@@ -88,9 +89,9 @@ private fun Block(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Home(records: List<MarketItemEntity>, updates: UpdateControls, start: () -> Unit,
-                 stop: () -> Unit, open: (Long?) -> Unit) {
+private fun Home(updates: UpdateControls, start: () -> Unit, stop: () -> Unit) {
     val context = LocalContext.current
+    val areas by remember(context) { AreaStore(context).changes }.collectAsState(emptyList())
     var reading by remember { mutableStateOf(false) }
     var floating by remember { mutableStateOf(false) }
     var allowed by remember { mutableStateOf(false) }
@@ -109,18 +110,18 @@ private fun Home(records: List<MarketItemEntity>, updates: UpdateControls, start
                 Block {
                     Text(if (reading) "●  Leitura ativa" else "○  Leitura pausada", color = mint)
                     Text(if (!allowed) "Permita a janela flutuante e autorize a captura para começar."
-                        else "Abra um item no mercado para registrar os preços no aparelho.")
+                        else "Em Áreas, dê um nome ao recorte, escolha texto ou imagem e desenhe sobre a tela. Confira antes de salvar.")
                     if (!reading || !floating) Button(start, Modifier.fillMaxWidth()) {
-                        Text(if (reading) "Mostrar painel" else "Iniciar assistente")
+                        Text(if (reading) "Mostrar painel" else "Abrir painel flutuante")
                     }
                     if (reading || floating) OutlinedButton(stop, Modifier.fillMaxWidth()) { Text("Encerrar sessão") }
                 }
             }
             val summary: @Composable () -> Unit = {
                 Block {
-                    Text("Itens registrados", color = amber)
-                    Text(records.size.toString(), style = MaterialTheme.typography.displaySmall)
-                    TextButton({ open(null) }) { Text("Explorar catálogo  →") }
+                    Text("Áreas salvas", color = amber)
+                    Text(areas.size.toString(), style = MaterialTheme.typography.displaySmall)
+                    Text("Texto   " + areas.count { it.text } + "     Imagem   " + areas.count { !it.text }, color = mint)
                 }
             }
             if (wide) Row(horizontalArrangement = gap) {
@@ -128,9 +129,23 @@ private fun Home(records: List<MarketItemEntity>, updates: UpdateControls, start
                 Box(Modifier.weight(1f)) { summary() }
             } else Column(verticalArrangement = gap) { session(); summary() }
         }
-        Text("Últimas leituras", style = MaterialTheme.typography.titleLarge)
-        if (records.isEmpty()) Text("O primeiro item lido aparecerá aqui.", color = Color.LightGray)
-        records.take(4).forEach { Product(it) { open(it.id) } }
+        if (areas.isEmpty()) {
+            Text("Primeira leitura", style = MaterialTheme.typography.titleLarge)
+            Text("Abra o painel, volte ao jogo e toque em Criar área. O modo de desenho intercepta os toques até você conferir ou cancelar.")
+        } else {
+            Text("Identificações", style = MaterialTheme.typography.titleLarge)
+            areas.forEach { area ->
+                Row(Modifier.fillMaxWidth().background(panel, RoundedCornerShape(16.dp)).padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = gap) {
+                    Column(Modifier.weight(1f)) {
+                        Text(area.name, fontWeight = FontWeight.Bold)
+                        Text(area.box.w.toString() + " × " + area.box.h + " px   ·   " +
+                            if (area.width > area.height) "Paisagem" else "Retrato", fontSize = 13.sp)
+                    }
+                    Text(if (area.text) "Texto" else "Imagem", color = mint)
+                }
+            }
+        }
         UpdateRow(updates)
         Text("Radar HDV   ·   v" + updates.version, Modifier.padding(vertical = 16.dp), color = mint)
     }
@@ -145,8 +160,7 @@ private fun UpdateRow(updates: UpdateControls) {
 private fun Preferences(updates: UpdateControls) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("dev_config", 0) }
-    var speed by remember { mutableLongStateOf(prefs.getLong("scan_interval_ms", 300)) }
-    var dev by remember { mutableStateOf(prefs.getBoolean("dev_mode_enabled", false)) }
+    var speed by remember { mutableLongStateOf(prefs.getLong("scan_interval_ms", 500)) }
     fun refresh() {
         if (FloatingOverlayService.isRunning && Settings.canDrawOverlays(context))
             context.startService(Intent(context, FloatingOverlayService::class.java)
@@ -164,12 +178,7 @@ private fun Preferences(updates: UpdateControls) {
                     }, { Text("$ms ms") })
                 }
             }
-            Text("Calibração • suspende o registro de itens")
-            Switch(dev, {
-                dev = it
-                prefs.edit().putBoolean("dev_mode_enabled", it).apply()
-                refresh()
-            })
+            Text("A prévia fica na memória durante a sessão. Apenas as áreas e seus nomes são salvos.")
         }
         Block {
             Text("Atualizações", color = mint)
