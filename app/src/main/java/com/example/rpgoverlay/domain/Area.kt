@@ -79,3 +79,21 @@ data class Recognition(val text: String, val words: List<Word>) {
             .inside(parent)
     }
 }
+
+// Legacy definitions can contain unnamed children and locked squares.
+fun Area.editable(): Area = copy(square=false, children=children?.map { it.editable() })
+
+data class Guide(val area: Area, val label: String, val depth: Int)
+
+fun Area.guides(depth: Int = 0, index: Int = 0): List<Guide> = buildList {
+    add(Guide(this@guides, name.ifBlank { "Campo " + (index+1) },depth))
+    children.orEmpty().forEachIndexed { i, child -> addAll(child.guides(depth+1,i)) }
+}
+
+fun Area.namedOutputs(prefix: String = ""): List<Pair<String, Area>> {
+    if (children.isNullOrEmpty()) return listOf(prefix to this)
+    return children.flatMapIndexed { index, child ->
+        val label = child.name.ifBlank { "Campo " + (index+1) }
+        child.namedOutputs(if (prefix.isEmpty()) label else "$prefix › $label")
+    }
+}

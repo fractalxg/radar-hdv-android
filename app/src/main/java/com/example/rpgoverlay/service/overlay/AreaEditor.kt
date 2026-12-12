@@ -9,7 +9,7 @@ import com.example.rpgoverlay.domain.inside
 import kotlin.math.abs
 
 /** Only installed while drawing. Coordinates are stored in display pixels. */
-internal class AreaEditor(context: Context, private val square: Boolean, initial: Box?, private val limit: Box?,
+internal class AreaEditor(context: Context, initial: Box?, private val limit: Box?,
                           val changed: (Box) -> Unit) : View(context) {
     private val density = resources.displayMetrics.density
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -71,9 +71,9 @@ internal class AreaEditor(context: Context, private val square: Boolean, initial
                 val next = if (mode == 1 && b != null) {
                     b.copy(x = (b.x+x-ax).coerceIn(origin[0], origin[0]+(width-b.w).coerceAtLeast(0)),
                         y = (b.y+y-ay).coerceIn(origin[1], origin[1]+(height-b.h).coerceAtLeast(0)))
-                } else Box.between(ax,ay,x,y,square)
+                } else Box.between(ax,ay,x,y,false)
                 if (next.w >= 8 && next.h >= 8) {
-                    val confined = limit?.let { next.inside(it,square) } ?: next
+                    val confined = limit?.let { next.inside(it) } ?: next
                     box = confined
                     changed(confined)
                     invalidate()

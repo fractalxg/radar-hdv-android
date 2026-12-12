@@ -51,7 +51,6 @@ class FloatingOverlayService : Service() {
     private var screen = Point()
     private var draft: Area? = null
     private val ancestors = mutableListOf<Area>()
-    private var title = ""
     private var selecting = false
     private val boundary get() = ancestors.lastOrNull()?.box ?: Box(0,0,screen.x,screen.y)
     private var reading = false
@@ -78,7 +77,13 @@ class FloatingOverlayService : Service() {
             .setContentIntent(PendingIntent.getActivity(this, 11, packageManager.getLaunchIntentForPackage(packageName)!!,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
         updateSize()
-        areas.addAll(store.load())
+        areas.addAll(store.load().map { it.editable() })
+        outlines = GuideLayer(this).apply { visibility = View.GONE }
+        wm.addView(outlines,LayoutParams(-1,-1,LayoutParams.TYPE_APPLICATION_OVERLAY,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or
+                LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply {
+            alpha = 0.65f
+        })
         reading = areas.isNotEmpty()
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -173,6 +178,99 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    private val options by lazy { getSharedPreferences("radar_window",MODE_PRIVATE) }
+    private lateinit var outlines: GuideLayer
+    private var configuring = false
+    private var snapshotButton: TextView? = null
+
+    private fun visibilityList(): List<Guide> = areas.flatMap { area ->
+        if (!area.matches(screen.x,screen.y)) emptyList()
+        else area.reframe(area.bounds(screen.x,screen.y),screen.x,screen.y).guides()
+    }
+
+    private fun updateGuides() {
+        val ids = options.getStringSet("visible",emptySet()).orEmpty()
+        val all = options.getBoolean("all",false)
+        outlines.guides = if (editor != null) emptyList()
+            else visibilityList().filter { all || it.area.id in ids }
+        outlines.visibility = if (outlines.guides.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun panelWidth() = dp(options.getInt("width",322)).coerceAtMost(screen.x-dp(8))
+    private fun panelHeight() = minOf(dp(options.getInt("height",546)),(screen.y-dp(76)).coerceAtLeast(dp(220)))
+    private fun panelAlpha() = 1f-options.getInt("transparency",0)/100f
+
+    private fun LinearLayout.windowSettings() {
+        fun slider(key: String, title: String, from: Int, to: Int, initial: Int, unit: String) {
+            val end = maxOf(from,to)
+            val start = options.getInt(key,initial).coerceIn(from,end)
+            val value = caption("$title   $start$unit",mint)
+            val seek = SeekBar(context).apply {
+                max = end-from
+                progress = start-from
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar, position: Int, user: Boolean) {
+                        val n = position+from
+                        value.text = "$title   $n$unit"
+                        if (key == "transparency") {
+                            params.alpha = 1f-n/100f
+                            wm.updateViewLayout(panel,params)
+                        }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar) {}
+                    override fun onStopTrackingTouch(bar: SeekBar) {
+                        options.edit().putInt(key,bar.progress+from).apply()
+                        params.width = panelWidth()
+                        params.height = panelHeight()
+                        params.x = params.x.coerceAtMost((screen.x-params.width).coerceAtLeast(0))
+                        params.y = params.y.coerceAtMost((screen.y-params.height-dp(36)).coerceAtLeast(0))
+                        wm.updateViewLayout(panel,params)
+                    }
+                })
+            }
+            addView(seek,-1,dp(42))
+        }
+        val density = resources.displayMetrics.density
+        slider("width","Largura",270,((screen.x-dp(8))/density).toInt(),322," dp")
+        slider("height","Altura",280,((screen.y-dp(76))/density).toInt(),546," dp")
+        slider("transparency","Transparência",0,75,0,"%")
+        action("Restaurar tamanho e opacidade") {
+            options.edit().remove("width").remove("height").remove("transparency").apply()
+            render()
+        }
+        caption("Bordas e nomes",mint,16)
+        val guides = visibilityList()
+        if (guides.isEmpty()) {
+            caption("Nenhuma área salva nesta orientação.")
+            return
+        }
+        val ids = guides.map { it.area.id }.toSet()
+        val visible = if (options.getBoolean("all",false))
+            areas.flatMap { it.guides() }.map { it.area.id }.toMutableSet()
+        else options.getStringSet("visible",emptySet()).orEmpty().toMutableSet()
+        fun check(label: String, depth: Int, checked: Boolean, change: (Boolean) -> Unit) {
+            val box = CheckBox(context).apply {
+                text = label
+                setTextColor(if (depth == 0) mint else Color.WHITE)
+                isChecked = checked
+                minHeight = dp(44)
+                setOnCheckedChangeListener { _, on -> change(on) }
+            }
+            addView(box,LinearLayout.LayoutParams(-1,-2).apply { marginStart = dp(12*minOf(depth,5)) })
+        }
+        check("Mostrar todas",0,visible.containsAll(ids)) { on ->
+            options.edit().putBoolean("all",on).remove("visible").apply()
+            render(true)
+        }
+        guides.forEach { guide ->
+            check(guide.label,guide.depth+1,guide.area.id in visible) { on ->
+                if (on) visible.add(guide.area.id) else visible.remove(guide.area.id)
+                options.edit().putBoolean("all",false).putStringSet("visible",visible.toSet()).apply()
+                render(true)
+            }
+        }
+    }
+
     private fun render(keepPosition: Boolean = false) {
         val offset = if (keepPosition) (panel.findViewWithTag<ScrollView>("body")?.scrollY ?: 0) else 0
         revision++
@@ -180,10 +278,17 @@ class FloatingOverlayService : Service() {
         snapshot = false
         selecting = false
         results.clear()
+        snapshotButton = null
+        updateGuides()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(panel.windowToken,0)
         params.flags = params.flags or LayoutParams.FLAG_NOT_FOCUSABLE
         panel.removeAllViews()
-        params.width = minOf(dp(if (mini) 84 else if (editor != null) 265 else 322),screen.x-dp(8))
+        params.width = when {
+            mini -> dp(84)
+            editor != null -> dp(265)
+            else -> panelWidth()
+        }
+        params.alpha = if (mini || editor != null) 1f else panelAlpha()
         params.height = LayoutParams.WRAP_CONTENT
         if (mini) {
             drag(panel.action("◎", true) { mini = false; render() })
@@ -196,26 +301,33 @@ class FloatingOverlayService : Service() {
             bar.action("−") { mini = true; render() }.contentDescription = "Recolher"
             bar.action("×") { stopSelf() }.contentDescription = "Encerrar captura"
             val tabs = panel.row()
-            tabs.action("Áreas",!reading) { reading = false; render() }
-            tabs.action("Leitura",reading) { reading = true; render() }
+            tabs.action("Áreas",!reading && !configuring) { configuring = false; reading = false; render() }
+            tabs.action("Leitura",reading && !configuring) { configuring = false; reading = true; render() }
+            tabs.action("Janela",configuring) { configuring = true; render() }
+            if (reading && !configuring && areas.isNotEmpty()) {
+                val controls = panel.row()
+                controls.action(if (paused) "Retomar" else "Pausar") { paused = !paused; render() }
+                if (!paused) controls.snapshotAction()
+            }
             val scroll = ScrollView(this).apply { tag = "body" }
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             scroll.addView(body)
             if (offset > 0) scroll.post { scroll.scrollTo(0,offset) }
             panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-            params.height = minOf(dp(546), (screen.y-dp(76)).coerceAtLeast(dp(220)))
-            if (reading) {
+            params.height = panelHeight()
+            if (configuring) {
+                body.windowSettings()
+            } else if (reading) {
                 if (areas.isEmpty()) {
                     body.caption("Salve uma área para iniciar a leitura.")
                     body.action("Criar área",true) { reading = false; newArea() }
                 } else {
-                    body.action(if (paused) "Retomar leitura" else "Pausar leitura") { paused = !paused; render() }
                     areas.forEach { a ->
                         body.caption(a.name, mint, 17)
                         if (a.matches(screen.x,screen.y)) {
-                            val fields = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y).outputs()
-                            fields.forEachIndexed { index, field ->
-                                if (field.id != a.id) body.caption("Campo " + (index+1) +
+                            val fields = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y).namedOutputs()
+                            fields.forEach { (path,field) ->
+                                if (field.id != a.id) body.caption(path +
                                     if (field.text) "  ·  Texto" else "  ·  Imagem",gray)
                                 body.preview(field)
                             }
@@ -263,7 +375,6 @@ class FloatingOverlayService : Service() {
     }
     private fun notice(s: String) = Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
     private fun newArea() {
-        title = ""
         ancestors.clear()
         draft = Area(UUID.randomUUID().toString(),"",true,Box(0,0,0,0),screen.x,screen.y,false)
         deleting = null
@@ -271,7 +382,6 @@ class FloatingOverlayService : Service() {
     }
     private fun edit(a: Area) {
         ancestors.clear()
-        title = a.name
         draft = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y)
         reading = false
         deleting = null
@@ -302,8 +412,13 @@ class FloatingOverlayService : Service() {
         var root = draft ?: return
         if (root.box.w == 0) return notice("Desenhe a área primeiro.")
         for (parent in ancestors.asReversed()) root = parent.withChild(root)
-        val key = title.trim()
-        if (key.isEmpty()) return notice("Nomeie a definição no topo.")
+        val key = root.name.trim()
+        if (key.isEmpty()) {
+            ancestors.clear()
+            draft = root
+            render()
+            return notice("Nomeie a definição e toque em Salvar tudo.")
+        }
         if (areas.any { it.id != root.id && it.name.equals(key,true) })
             return notice("Escolha outro nome para a definição.")
         save(areas.filter { it.id != root.id } + root.copy(name = key))
@@ -317,18 +432,18 @@ class FloatingOverlayService : Service() {
     private fun LinearLayout.form(a: Area) {
         val nested = ancestors.isNotEmpty()
         if (nested) {
-            caption("Subárea  ·  nível " + ancestors.size,peach)
+            caption(ancestors.first().name.ifBlank { "Definição" } + "  ›  Subárea " + ancestors.size,peach)
             action("←  Voltar e manter subárea") {
                 if (a.box.w > 0) up(true) else notice("Desenhe a área primeiro.")
             }
         }
         val name = EditText(context).apply {
-            hint = "Nome da definição, ex. Mercado"
+            hint = if (nested) "Nome da subárea, ex. Preço" else "Nome da definição, ex. Mercado"
             setHintTextColor(gray)
             setTextColor(Color.WHITE)
             textSize = 16f
             setSingleLine()
-            setText(title)
+            setText(a.name)
             setSelection(text.length)
             background = background(slate,10)
             setPadding(dp(12),dp(12),dp(12),dp(12))
@@ -347,34 +462,28 @@ class FloatingOverlayService : Service() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: android.text.Editable?) {
-                    title = s.toString()
+                    draft = draft?.copy(name = s.toString())
                 }
             })
         }
         addView(name,-1,-2)
         fun change(value: Area) {
             draft = if (value.box == a.box) value
-                else value.reframe(value.box.inside(boundary,value.square))
+                else value.reframe(value.box.inside(boundary))
+            draft = draft?.copy(name = name.text.toString())
             render(keepPosition = true)
         }
         row().apply {
             action("Texto OCR",a.text) { change(a.copy(text = true)) }
             action("Imagem",!a.text) { change(a.copy(text = false)) }
         }
-        row().apply {
-            action("Retângulo",!a.square) { change(a.copy(square = false)) }
-            action("Quadrado",a.square) {
-                val edge = minOf(a.box.w,a.box.h)
-                change(a.copy(square = true, box = a.box.copy(w=edge,h=edge)))
-            }
-        }
         val b = a.box
-        action(if (b.w == 0) "Desenhar na tela" else "Ajustar na tela",b.w == 0) { drawArea() }
+        action("Desenhar na tela",b.w == 0) { drawArea() }
         if (b.w > 0) {
             action("+  Criar subárea") { addChild() }
             a.children.orEmpty().forEachIndexed { index, child ->
                 val line = row()
-                line.action("Editar " + (index+1) + if (child.text) " · Texto" else " · Imagem") { enter(child) }
+                line.action("Editar · " + child.name.ifBlank { "Campo " + (index+1) }) { enter(child) }
                 line.action(if (deleting == child.id) "Confirmar" else "Remover") {
                     if (deleting == child.id) {
                         deleting = null
@@ -386,15 +495,12 @@ class FloatingOverlayService : Service() {
                 }
             }
             if (!a.children.isNullOrEmpty()) caption("Somente os campos internos serão retornados.",peach)
-            if (a.text) caption("Toque em uma palavra ou arraste sobre o trecho para criar uma subárea.",mint)
-            preview(a)
             caption("X " + b.x + "   Y " + b.y + "      " + b.w + " × " + b.h + " px", mint)
             fun adjust(x: Int = 0, y: Int = 0, w: Int = 0, h: Int = 0) {
                 val maxW = boundary.x+boundary.w-b.x
                 val maxH = boundary.y+boundary.h-b.y
-                val edge = (b.w+w+h).coerceIn(minOf(8,maxW,maxH),minOf(maxW,maxH))
-                val box = Box(b.x+x,b.y+y, if (a.square) edge else (b.w+w).coerceIn(minOf(8,maxW),maxW),
-                    if (a.square) edge else (b.h+h).coerceIn(minOf(8,maxH),maxH))
+                val box = Box(b.x+x,b.y+y, (b.w+w).coerceIn(minOf(8,maxW),maxW),
+                    (b.h+h).coerceIn(minOf(8,maxH),maxH))
                 change(a.copy(box = box.fit(screen.x,screen.y)))
             }
             row().apply {
@@ -404,15 +510,14 @@ class FloatingOverlayService : Service() {
                 action("→") { adjust(x=1) }
             }
             row().apply {
-                action(if (a.square) "Lado −" else "L −") { adjust(w=-1) }
-                action(if (a.square) "Lado +" else "L +") { adjust(w=1) }
-                if (!a.square) {
-                    action("A −") { adjust(h=-1) }
-                    action("A +") { adjust(h=1) }
-                }
+                action("L −") { adjust(w=-1) }
+                action("L +") { adjust(w=1) }
+                action("A −") { adjust(h=-1) }
+                action("A +") { adjust(h=1) }
             }
+            preview(a)
         }
-        row().apply {
+        panel.row().apply {
             action(if (nested) "Descartar subárea" else "Cancelar") {
                 if (nested) up(false) else { draft = null; render() }
             }
@@ -424,7 +529,7 @@ class FloatingOverlayService : Service() {
         val a = draft ?: return
         var selection = a.box.takeIf { it.w > 0 }
         val dimensions = TextView(this)
-        val layer = AreaEditor(this,a.square,selection,ancestors.lastOrNull()?.box) {
+        val layer = AreaEditor(this,selection,ancestors.lastOrNull()?.box) {
             selection = it
             dimensions.text = "⠿   " + it.w + " × " + it.h + " px"
         }
@@ -460,7 +565,7 @@ class FloatingOverlayService : Service() {
                         notice("Desenhe uma região maior.")
                         return@action
                     }
-                    draft = a.reframe(clipped.inside(boundary,a.square))
+                    draft = a.reframe(clipped.inside(boundary))
                     removeEditor()
                     render()
                 }
@@ -480,61 +585,98 @@ class FloatingOverlayService : Service() {
             contentDescription = "Recorte de " + area.name
         }
         addView(image,-1,dp(if (area.text) 60 else 96))
+        if (!reading) {
+            snapshotAction()
+            if (area.text) caption("Toque na palavra ou arraste na horizontal. Deslize na vertical para rolar.",mint)
+        }
         val label = caption(if (reading && paused) "Leitura pausada" else "Aguardando recorte…")
         val result = ResultRow(area,image,label)
         results.add(result)
         if (!reading && area.text) enableSelection(result)
-        if (!reading || !paused) {
-            val button = action("Conferir sem painel") {
-                if (frozen) {
-                    render(keepPosition = true)
-                } else {
-                    snapshot = true
-                    revision++
-                }
+    }
+
+    private fun LinearLayout.snapshotAction() {
+        snapshotButton = action("Conferir sem painel") {
+            if (frozen) render(keepPosition = true)
+            else {
+                snapshot = true
+                revision++
             }
-            button.tag = "snapshot"
         }
     }
 
-    // Hit-test the exact recognition that is visible, even when the next frame arrives.
+    // getOffsetForPosition alone snaps blank space to the nearest character.
+    private fun TextView.wordAt(event: MotionEvent, recognition: Recognition): Int? {
+        val lines = layout ?: return null
+        val x = event.x - totalPaddingLeft + scrollX
+        val y = event.y - totalPaddingTop + scrollY
+        if (x < 0 || y < 0 || y >= lines.height) return null
+        val line = lines.getLineForVertical(y.toInt())
+        val baseline = lines.getLineBaseline(line)
+        if (y < baseline + paint.ascent() || y > baseline + paint.descent()) return null
+        if (x < lines.getLineLeft(line) || x >= lines.getLineRight(line)) return null
+        val cursor = lines.getOffsetForHorizontal(line,x)
+        for (i in intArrayOf(cursor,cursor-1)) {
+            if (i !in lines.getLineStart(line) until lines.getLineVisibleEnd(line)) continue
+            val c = recognition.text.getOrNull(i) ?: continue
+            if (c.isWhitespace()) continue
+            val left = lines.getPrimaryHorizontal(i)
+            val right = if (i+1 == lines.getLineVisibleEnd(line)) lines.getLineRight(line)
+                else lines.getPrimaryHorizontal(i+1)
+            if (x >= minOf(left,right) && x < maxOf(left,right) &&
+                recognition.words.any { i >= it.start && i < it.end }) return i
+        }
+        return null
+    }
+
     private fun enableSelection(row: ResultRow) {
         val label = row.label
-        label.textSize = 17f
-        label.setLineSpacing(dp(6).toFloat(),1f)
+        label.textSize = 15f
+        label.setLineSpacing(dp(13).toFloat(),1f)
+        label.setPadding(dp(6),dp(10),dp(24),dp(10))
         label.setTextColor(mint)
         var anchor = 0
+        var end = 0
+        var startX = 0f
+        var startY = 0f
+        var dragging = false
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
         label.setOnTouchListener { _, event ->
             val recognition = row.recognition ?: return@setOnTouchListener false
-            val position = label.getOffsetForPosition(event.x,event.y)
-                .coerceIn(0,recognition.text.lastIndex.coerceAtLeast(0))
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    anchor = label.wordAt(event,recognition) ?: return@setOnTouchListener false
+                    end = anchor
+                    startX = event.x
+                    startY = event.y
                     selecting = true
-                    anchor = position
-                    label.parent.requestDisallowInterceptTouchEvent(true)
+                    dragging = false
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    selecting = false
-                    label.text = recognition.text
-                    label.parent.requestDisallowInterceptTouchEvent(false)
-                    return@setOnTouchListener true
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = kotlin.math.abs(event.x-startX)
+                    val dy = kotlin.math.abs(event.y-startY)
+                    if (!dragging && dx > slop && dx > dy) {
+                        dragging = true
+                        label.parent.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) end = label.wordAt(event,recognition) ?: end
                 }
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
                     selecting = false
                     label.parent.requestDisallowInterceptTouchEvent(false)
                     label.text = recognition.text
-                    val selection = recognition.selection(anchor,position,row.area.box)
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) return@setOnTouchListener true
+                    if (!dragging && kotlin.math.abs(event.y-startY) > slop) return@setOnTouchListener true
+                    val selection = recognition.selection(anchor,end,row.area.box)
                     if (selection != null) label.post {
                         if (row in results && editor == null && isRunning) addChild(selection)
                     }
-                    else notice("Selecione uma palavra ou desenhe a subárea.")
                     return@setOnTouchListener true
                 }
             }
             val highlight = android.text.SpannableString(recognition.text)
             for (word in recognition.words) {
-                if (word.start <= maxOf(position,anchor) && word.end > minOf(position,anchor))
+                if (word.start <= maxOf(end,anchor) && word.end > minOf(end,anchor))
                     highlight.setSpan(android.text.style.BackgroundColorSpan(0xFF346B60.toInt()),
                         word.start,word.end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
@@ -578,13 +720,17 @@ class FloatingOverlayService : Service() {
             snapshot = false
             if (single) {
                 manager.drainFrames()
+                outlines.visibility = View.INVISIBLE
                 panel.visibility = View.INVISIBLE
             }
             val frame = try {
                 if (single) delay(220)
                 manager.frame()
             } finally {
-                if (single) panel.visibility = View.VISIBLE
+                if (single && isRunning) {
+                    panel.visibility = View.VISIBLE
+                    updateGuides()
+                }
             }
             if (frame == null) {
                 if (single) notice("Sem quadro disponível. Tente novamente.")
@@ -594,13 +740,7 @@ class FloatingOverlayService : Service() {
                 if (current != revision || frame.width != screen.x || frame.height != screen.y) continue
                 if (single) {
                     frozen = true
-                    rows.firstOrNull()?.let { row ->
-                        val parent = row.label.parent as LinearLayout
-                        for (i in 0 until parent.childCount) {
-                            val child = parent.getChildAt(i)
-                            if (child.tag == "snapshot") (child as TextView).text = "Prévia fixa · Voltar ao vivo"
-                        }
-                    }
+                    snapshotButton?.text = "Prévia fixa · Voltar ao vivo"
                 }
                 for (result in rows) {
                     if (current != revision || selecting) break
@@ -641,6 +781,7 @@ class FloatingOverlayService : Service() {
         isRunning = false
         scope.cancel()
         removeEditor()
+        if (::outlines.isInitialized && outlines.isAttachedToWindow) wm.removeViewImmediate(outlines)
         if (::panel.isInitialized && panel.isAttachedToWindow) wm.removeViewImmediate(panel)
         stopService(Intent(this,ScreenCaptureService::class.java))
         super.onDestroy()
