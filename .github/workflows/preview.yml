@@ -1,0 +1,36 @@
+name: Publicar prévia
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: ID de uma compilação Android da main
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verificar origem e baixar APK do Actions
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN" > run.json
+          jq -e '.path == ".github/workflows/android.yml" and .event == "push" and .head_branch == "main" and .conclusion == "success"' run.json
+          echo "COMMIT=$(jq -r .head_sha run.json)" >> "$GITHUB_ENV"
+          gh run download "$RUN" -n Radar-HDV
+          test -s app-debug.apk
+          mv app-debug.apk radar-hdv-teste.apk
+      - name: Verificar assinatura e publicar prévia
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify radar-hdv-teste.apk
+          gh release create "teste-$RUN" radar-hdv-teste.apk --target "$COMMIT" --prerelease --title "Radar HDV · Prévia de teste" --notes "APK de depuração gerado pelo GitHub Actions. Assinatura temporária. Para migrar à versão de produção será necessário desinstalar esta prévia, apagando os dados locais. Não use para armazenar registros importantes."
