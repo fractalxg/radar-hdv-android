@@ -52,7 +52,7 @@ jobs:
           "$tools/apksigner" sign --ks "$key" --ks-key-alias "${ALIAS:?}" --ks-pass env:STORE_PASSWORD --out "$apk" aligned.apk
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee cert.txt
-          actual=$(awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}' cert.txt)
+          actual=$(awk '/certificate SHA-256 digest:/ {print $NF}' cert.txt | sort -u)
           expected=${FINGERPRINT//:/}
           [[ "$actual" =~ ^[0-9a-fA-F]{64}$ && "${actual,,}" == "${expected,,}" ]]
       - name: Publicar APK
