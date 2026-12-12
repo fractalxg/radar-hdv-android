@@ -1,0 +1,60 @@
+name: Publicar Radar HDV
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency: radar-release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]
+          code=$((1 + BASH_REMATCH[1]*1000000 + BASH_REMATCH[2]*1000 + BASH_REMATCH[3]))
+          (( code <= 2100000000 ))
+          version="${GITHUB_REF_NAME#v}"
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' | sort -V | tail -1)
+          if [[ -n "$previous" ]]; then
+            [[ "$previous" != "$GITHUB_REF_NAME" ]]
+            printf '%s\n' "$previous" "$GITHUB_REF_NAME" | sort -VC
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "APP_CODE=$code" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
+      - name: Alinhar, assinar e verificar certificado
+        env:
+          KEY_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+          FINGERPRINT: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "${KEY_B64:?}" | base64 --decode > "$key"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk="radar-hdv-$APP_VERSION.apk"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "${ALIAS:?}" --ks-pass env:STORE_PASSWORD --out "$apk" aligned.apk
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee cert.txt
+          actual=$(awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}' cert.txt)
+          expected=${FINGERPRINT//:/}
+          [[ "$actual" =~ ^[0-9a-fA-F]{64}$ && "${actual,,}" == "${expected,,}" ]]
+      - name: Publicar APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "radar-hdv-$APP_VERSION.apk" --verify-tag --latest --generate-notes

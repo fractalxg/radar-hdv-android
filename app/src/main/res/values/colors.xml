@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="overlay_bg">#EE1E1F29</color>
+    <color name="overlay_header">#FF2A2C39</color>
+    <color name="accent_gold">#FFD59D</color>
+    <color name="accent_green">#70E6C2</color>
+    <color name="accent_red">#FFAB99</color>
+    <color name="accent_blue">#FF2196F3</color>
+    <color name="text_secondary">#FFAAAAAA</color>
+    <color name="card_bg">#33FFFFFF</color>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.RPGOverlay" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#70E6C2</item>
+        <item name="colorOnPrimary">#052A25</item>
+        <item name="android:windowBackground">#091718</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>

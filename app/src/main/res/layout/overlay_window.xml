@@ -1,0 +1,50 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="wrap_content" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="52dp" android:layout_height="52dp" android:visibility="gone" android:background="@drawable/bg_floating_orb" android:gravity="center" android:contentDescription="Expandir Radar" android:id="@+id/layoutMinimized" android:orientation="vertical">
+        <ImageView android:layout_width="48dp" android:layout_height="48dp" android:src="@drawable/ic_launcher_foreground" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="308dp" android:layout_height="wrap_content" android:background="@drawable/bg_overlay_panel" android:padding="10dp" android:id="@+id/layoutExpanded" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:id="@+id/headerDragBar">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="RADAR   /   HDV" android:textColor="#70E6C2" android:textSize="13sp" android:paddingVertical="5dp" android:layout_weight="1" android:textStyle="bold" android:id="@+id/tvOverlayHeaderTitle" />
+            <TextView android:layout_width="44dp" android:layout_height="wrap_content" android:text="−" android:textColor="#F0FAF6" android:textSize="22sp" android:paddingVertical="5dp" android:gravity="center" android:minHeight="44dp" android:contentDescription="Minimizar" android:id="@+id/btnMinimize" />
+            <TextView android:layout_width="44dp" android:layout_height="wrap_content" android:text="×" android:textColor="#F0FAF6" android:textSize="22sp" android:paddingVertical="5dp" android:gravity="center" android:minHeight="44dp" android:contentDescription="Fechar painel" android:id="@+id/btnClose" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_pill_dark" android:padding="8dp">
+            <ImageView android:layout_width="48dp" android:layout_height="48dp" android:scaleType="centerInside" android:background="@drawable/bg_pill_dark" android:id="@+id/ivItemThumb" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="10dp" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Aguardando item" android:textColor="#F0FAF6" android:textSize="16sp" android:paddingVertical="5dp" android:textStyle="bold" android:id="@+id/tvItemName" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nível —" android:textColor="#B6CDC8" android:textSize="12sp" android:paddingVertical="5dp" android:id="@+id/tvItemLevel" />
+            </LinearLayout>
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sem preços" android:textColor="#FFD59D" android:textSize="14sp" android:paddingVertical="5dp" android:id="@+id/tvPricesSummary" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Abra um item no mercado." android:textColor="#B6CDC8" android:textSize="12sp" android:paddingVertical="5dp" android:id="@+id/tvStatus" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Catálogo vazio" android:textColor="#70E6C2" android:textSize="12sp" android:paddingVertical="5dp" android:id="@+id/tvCatalogCount" />
+        <LinearLayout android:id="@+id/layoutDevCalibration" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="#171A29" android:orientation="vertical" android:padding="8dp" android:visibility="gone">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🛠️ Calibração ao Vivo (Sem gravar)" android:textColor="#FFB74D" android:textSize="11sp" android:textStyle="bold" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
+                <TextView android:id="@+id/btnTargetIcon" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="#2B324D" android:gravity="center" android:paddingVertical="5dp" android:text="Ícone" android:textColor="#FF4DFF" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnTargetHdv" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#22263A" android:gravity="center" android:paddingVertical="5dp" android:text="HDV" android:textColor="#B6CDC8" android:textSize="11sp" />
+                <TextView android:id="@+id/btnTargetStats" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#22263A" android:gravity="center" android:paddingVertical="5dp" android:text="Efeitos" android:textColor="#B6CDC8" android:textSize="11sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+                <TextView android:id="@+id/btnTargetList" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="#22263A" android:gravity="center" android:paddingVertical="5dp" android:text="Lista (Seção)" android:textColor="#B6CDC8" android:textSize="11sp" />
+                <TextView android:id="@+id/btnTargetPrices" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#22263A" android:gravity="center" android:paddingVertical="5dp" android:text="Preços" android:textColor="#B6CDC8" android:textSize="11sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
+                <TextView android:id="@+id/btnNudgeLeft" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="◀" android:textColor="#FFFFFF" android:textSize="13sp" />
+                <TextView android:id="@+id/btnNudgeUp" android:layout_width="0dp" android:layout_height="30dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="▲" android:textColor="#FFFFFF" android:textSize="13sp" />
+                <TextView android:id="@+id/btnNudgeDown" android:layout_width="0dp" android:layout_height="30dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="▼" android:textColor="#FFFFFF" android:textSize="13sp" />
+                <TextView android:id="@+id/btnNudgeRight" android:layout_width="0dp" android:layout_height="30dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="▶" android:textColor="#FFFFFF" android:textSize="13sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+                <TextView android:id="@+id/btnShrinkW" android:layout_width="0dp" android:layout_height="28dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="-L" android:textColor="#64B5F6" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnGrowW" android:layout_width="0dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="+L" android:textColor="#64B5F6" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnShrinkH" android:layout_width="0dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="-A" android:textColor="#81C784" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnGrowH" android:layout_width="0dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="#254441" android:gravity="center" android:text="+A" android:textColor="#81C784" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
+                <TextView android:id="@+id/btnToggleTouchDrag" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="2" android:background="#283048" android:gravity="center" android:text="🖐️ Arrastar: OFF" android:textColor="#70E6C2" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnResetCalibration" android:layout_width="0dp" android:layout_height="30dp" android:layout_marginStart="6dp" android:layout_weight="1" android:background="#3A1D24" android:gravity="center" android:text="Reset" android:textColor="#FF6B6B" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
