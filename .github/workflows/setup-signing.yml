@@ -1,0 +1,53 @@
+name: Configurar assinatura permanente
+on: workflow_dispatch
+permissions: {}
+concurrency: radar-release
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main' && github.repository == 'fractalxg/radar-hdv-android' && github.actor == 'fractalxg'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Criar chave exclusiva e cadastrar assinatura
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_SETUP_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Cadastre RADAR_SETUP_TOKEN nos secrets do repositório."
+            exit 1
+          fi
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          gh api --paginate "repos/$GH_REPO/actions/secrets" --jq '.secrets[].name' > "$tmp/secrets"
+          gh api --paginate "repos/$GH_REPO/actions/variables" --jq '.variables[].name' > "$tmp/variables"
+          if grep -Eq '^(ANDROID_KEYSTORE_B64|ANDROID_STORE_PASSWORD|ANDROID_KEY_ALIAS|ANDROID_CERT_SHA256)$' "$tmp/secrets" "$tmp/variables"; then
+            echo "::error::Já há configuração de assinatura. Nenhum valor foi substituído."
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/actions/secrets/public-key" --silent
+          alias_name=radar-hdv
+          export STORE_PASS=$(openssl rand -hex 32)
+          [[ ${#STORE_PASS} == 64 ]]
+          echo "::add-mask::$STORE_PASS"
+          keytool -genkeypair -alias "$alias_name" -keystore "$tmp/release.p12" -storetype PKCS12 \
+            -storepass:env STORE_PASS -keypass:env STORE_PASS -keyalg RSA -keysize 4096 \
+            -validity 12000 -dname "CN=Radar HDV, O=fractalxg" -noprompt
+          digest=$(keytool -exportcert -keystore "$tmp/release.p12" -storepass:env STORE_PASS \
+            -alias "$alias_name" | sha256sum | cut -d' ' -f1)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          gh variable set ANDROID_KEY_ALIAS -R "$GH_REPO" --body "$alias_name"
+          gh variable set ANDROID_CERT_SHA256 -R "$GH_REPO" --body "$digest"
+          printf '%s' "$STORE_PASS" | gh secret set ANDROID_STORE_PASSWORD -R "$GH_REPO"
+          base64 -w0 "$tmp/release.p12" | gh secret set ANDROID_KEYSTORE_B64 -R "$GH_REPO"
+          echo "Certificado SHA-256: $digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remover autorização temporária do repositório
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_SETUP_TOKEN }}
+        run: |
+          if [[ -n "$GH_TOKEN" ]]; then
+            gh secret delete RADAR_SETUP_TOKEN -R "$GITHUB_REPOSITORY"
+          fi
