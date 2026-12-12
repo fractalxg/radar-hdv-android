@@ -54,11 +54,8 @@ dependencies {
     // ML Kit Text Recognition
     implementation(libs.mlkit.text.recognition)
 
-    // Retrofit & OkHttp & Gson
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.converter.gson)
+    // OkHttp & Gson
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
     implementation(libs.gson)
 
     testImplementation(libs.junit)

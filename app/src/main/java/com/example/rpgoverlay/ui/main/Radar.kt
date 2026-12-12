@@ -128,10 +128,10 @@ private fun Home(records: List<MarketItemEntity>, updates: UpdateControls, start
                 Box(Modifier.weight(1f)) { summary() }
             } else Column(verticalArrangement = gap) { session(); summary() }
         }
-        UpdateRow(updates)
         Text("Últimas leituras", style = MaterialTheme.typography.titleLarge)
         if (records.isEmpty()) Text("O primeiro item lido aparecerá aqui.", color = Color.LightGray)
         records.take(4).forEach { Product(it) { open(it.id) } }
+        UpdateRow(updates)
         Text("Radar HDV   ·   v" + updates.version, Modifier.padding(vertical = 16.dp), color = mint)
     }
 }
