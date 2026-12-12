@@ -40,10 +40,34 @@ class ScrollList {
     val size get() = lines.size
     val raw get() = lines.joinToString("\n")
 
-    fun append(page: List<String>): Int {
+    private var candidate = emptyList<String>()
+    private var processed = emptyList<String>()
+    var gap = false
+        private set
+
+    // Require two consecutive matching OCR passes before accepting a changed viewport.
+    fun observe(page: List<String>): Boolean {
+        if (candidate != page || page.isEmpty()) {
+            candidate = page
+            gap = false
+            return false
+        }
+        if (processed == page && !gap) return false
+        if (gap) return false
+        processed = page
+        return append(page, automatic = true) > 0
+    }
+
+    fun append(page: List<String>, automatic: Boolean = false): Int {
+        gap = false
         if (page.isEmpty() || lines.asSequence().windowed(page.size).any { it == page }) return 0
         val overlap = (minOf(lines.size,page.size) downTo 0).first {
             lines.takeLast(it) == page.take(it)
+        }
+        if (automatic && lines.isNotEmpty() && overlap == 0) {
+            gap = true
+            processed = emptyList()
+            return 0
         }
         history.add(lines.size)
         lines.addAll(page.drop(overlap))
@@ -58,5 +82,11 @@ class ScrollList {
     fun clear() {
         lines.clear()
         history.clear()
+        processed = emptyList()
+        candidate = emptyList()
+        gap = false
     }
 }
+
+
+fun Area.hasList() = outputs().any { it.text && it.listMode != null }

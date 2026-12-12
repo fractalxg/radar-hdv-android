@@ -70,7 +70,8 @@ class FloatingOverlayService : Service() {
     private var interval = 500L
     private val results = mutableListOf<ResultRow>()
     private data class ResultRow(val area: Area, val image: ImageView, val label: TextView, var recognition: Recognition? = null,
-        var page: List<String> = emptyList())
+        var page: List<String> = emptyList(),
+        var onPage: ((List<String>) -> Unit)? = null)
     private val collections = mutableMapOf<String, ScrollList>()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
     private fun background(color: Int, radius: Int) = GradientDrawable().apply {
@@ -373,7 +374,7 @@ class FloatingOverlayService : Service() {
                 body.trainingPage()
                 snapshot = results.isNotEmpty()
             } else if (reading) {
-                if (collections.values.any { it.size > 0 }) body.action("Novo item · limpar todas as listas") {
+                if (areas.any { it.hasList() }) body.action("Novo item · limpar todas as listas") {
                     collections.clear()
                     render()
                 }
@@ -666,18 +667,28 @@ class FloatingOverlayService : Service() {
 
     private fun pendingEdits() = samples.values.any { it.output.text.toString() != it.initial }
 
+    private fun Area.fixedList() = hasList() && !options.getBoolean("mobile_$id",false)
+
     private fun LinearLayout.locationControls(root: Area) {
-        val tracked = references[root.id] != null
+        if (root.hasList()) {
+            val fixed = root.fixedList()
+            action(if (fixed) "Bordas fixas · permitir busca móvel" else "Fixar bordas durante a rolagem") {
+                if (pendingEdits()) return@action notice("Aplique as correções primeiro.")
+                options.edit().putBoolean("mobile_${root.id}",fixed).apply()
+                render(true)
+            }
+        }
+        val tracked = !root.fixedList() && references[root.id] != null
         val box = root.bounds(screen.x,screen.y)
         presence[root.id] = caption(if (tracked) "Procurando na tela…" else
             "Posição fixa · X " + box.x + "  Y " + box.y + "  ·  " + box.w + " × " + box.h,peach)
-        if (!tracked) caption("Posicione a área sobre o Item e memorize sua aparência. Prefira bordas e ícones estáveis.")
+        if (!tracked && !root.fixedList()) caption("Posicione a área sobre o Item e memorize sua aparência. Prefira bordas e ícones estáveis.")
         row().apply {
-            if (!tracked) action("Memorizar") {
+            if (!tracked && !root.fixedList()) action("Memorizar") {
                 if (pendingEdits()) return@action notice("Aplique as correções primeiro.")
                 learningId = root.id
                 render(true)
-            } else action("Desativar busca") {
+            } else if (tracked) action("Desativar busca") {
                 if (pendingEdits()) return@action notice("Aplique as correções primeiro.")
                 references.put(root.id,null)
                 render(true)
@@ -694,7 +705,7 @@ class FloatingOverlayService : Service() {
     private suspend fun locate(frame: Bitmap, excluded: Box?, current: Int): Map<String,Area>? {
         val roots = areas.filter { it.matches(frame.width,frame.height) }
         val learn = if (excluded == null && training) learningId else null
-        val targets = roots.filter { it.id == learn || references[it.id] != null }
+        val targets = roots.filter { !it.fixedList() && (it.id == learn || references[it.id] != null) }
         if (targets.isEmpty()) {
             buffer = IntArray(0)
             return emptyMap()
@@ -950,26 +961,33 @@ class FloatingOverlayService : Service() {
         addView(image,-1,dp(if (area.text) 60 else 96))
         if (!reading) {
             snapshotAction()
-            if (area.text) caption("Toque na palavra ou arraste na horizontal. Deslize na vertical para rolar.",mint)
+            if (area.text && area.listMode == null) caption("Toque na palavra ou arraste na horizontal. Deslize na vertical para rolar.",mint)
         }
         val label = caption(if (reading && paused) "Leitura pausada" else "Aguardando recorte…")
         val result = ResultRow(area,image,label)
         results.add(result)
-        if (!reading && area.text) enableSelection(result)
+        if (!reading && area.text && area.listMode == null) enableSelection(result)
         if (reading && area.text && area.listMode != null) {
             val list = collections.getOrPut(area.id) { ScrollList() }
-            caption("Comece no topo. Role para baixo mantendo linhas em comum e aguarde a prévia. Limpe ao trocar de item.")
+            caption("Coleta automática · Role para baixo e pare por duas leituras. Mantenha linhas em comum. Limpe ao trocar de item.")
+            val warning = caption("",peach).apply { visibility = View.GONE }
             val total = caption("",mint)
             fun update() {
                 val value = trainingStore.evaluate(area,list.raw).finalValue ?: "Sem correspondência"
                 total.text = if (list.size == 0) "Nenhum trecho adicionado"
                     else "Coleta · ${list.size} linhas\n$value"
             }
+            result.onPage = { page ->
+                if (list.observe(page)) update()
+                warning.visibility = if (list.gap) View.VISIBLE else View.GONE
+                if (list.gap) warning.text = "Sem linhas em comum. Volte um pouco ou inclua o trecho manualmente."
+            }
             row().apply {
-                action("+ Trecho",true) {
+                action("+ Manual") {
                     val page = result.page
                     if (page.isEmpty()) notice("Aguarde a leitura de linhas completas.")
                     else {
+                        warning.visibility = View.GONE
                         val added = list.append(page)
                         if (added == 0) notice("Trecho já incluído.")
                         else if (added == page.size && list.size > added)
@@ -978,7 +996,7 @@ class FloatingOverlayService : Service() {
                     }
                 }
                 action("Desfazer") { list.undo(); update() }
-                action("Limpar") { list.clear(); update() }
+                action("Limpar") { list.clear(); warning.visibility = View.GONE; update() }
             }
             update()
         }
@@ -1097,7 +1115,7 @@ class FloatingOverlayService : Service() {
                 manager.drainFrames()
                 continue
             }
-            val trackingOnly = training && !snapshot && areas.any { references[it.id] != null && it.matches(screen.x,screen.y) }
+            val trackingOnly = training && !snapshot && areas.any { !it.fixedList() && references[it.id] != null && it.matches(screen.x,screen.y) }
             if ((frozen && !trackingOnly) || selecting || (training && !snapshot && !trackingOnly)) {
                 manager.drainFrames()
                 continue
@@ -1145,6 +1163,7 @@ class FloatingOverlayService : Service() {
                     if (current != revision || selecting) break
                     if (result.area.id in dynamicIds && result.area.id !in moved) {
                         result.page = emptyList()
+                        result.onPage?.invoke(emptyList())
                         result.image.setImageDrawable(null)
                         result.label.text = "Sem posição confirmada"
                         continue
@@ -1153,6 +1172,7 @@ class FloatingOverlayService : Service() {
                     val b = area.bounds(frame.width,frame.height)
                     if (!single && overlay.intersects(b.x,b.y,b.x+b.w,b.y+b.h)) {
                         result.page = emptyList()
+                        result.onPage?.invoke(emptyList())
                         result.recognition = null
                         result.label.text = "Mova o painel ou confira sem ele."
                         result.image.setImageDrawable(null)
@@ -1168,6 +1188,7 @@ class FloatingOverlayService : Service() {
                         val mode = area.listMode
                         val raw = if (mode != null && recognized != null && (training || reading)) {
                             result.page = recognized.rows(mode,crop.width,crop.height)
+                            if (!single) result.onPage?.invoke(result.page)
                             result.page.joinToString("\n")
                         } else recognized?.text.orEmpty()
                         val text = when {
@@ -1188,6 +1209,7 @@ class FloatingOverlayService : Service() {
                         throw cancel
                     } catch (_: Exception) {
                         result.page = emptyList()
+                        result.onPage?.invoke(emptyList())
                         result.recognition = null
                         result.label.text = "Falha na leitura. Tentando novamente…"
                     }

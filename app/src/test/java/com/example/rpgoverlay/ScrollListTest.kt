@@ -8,6 +8,39 @@ class ScrollListTest {
     private val field = Area("a","Item",true,Box(0,0,100,100),100,100,false,
         ruleId = "r", listMode = ListMode.ROWS)
 
+    @Test fun automaticScroll() {
+        val list = ScrollList()
+        val first = listOf("A","B","B")
+        val next = listOf("B","B","C")
+        assertFalse(list.observe(first))
+        assertTrue(list.observe(first))
+        assertFalse(list.observe(listOf("ruído")))
+        assertFalse(list.observe(next))
+        assertTrue(list.observe(next))
+        assertFalse(list.observe(next))
+        assertEquals("A\nB\nB\nC",list.raw)
+        list.undo()
+        assertFalse(list.observe(next))
+        assertEquals(3,list.size)
+    }
+
+    @Test fun guardAgainstGaps() {
+        val list = ScrollList()
+        list.append(listOf("A","B"))
+        repeat(2) { list.observe(listOf("C","D")) }
+        assertTrue(list.gap)
+        assertEquals(2,list.size)
+        repeat(2) { list.observe(listOf("B","C","D")) }
+        assertFalse(list.gap)
+        assertEquals(4,list.size)
+    }
+
+    @Test fun detectNestedList() {
+        val root = field.copy(text=false,children=listOf(field.copy(id="child")))
+        assertTrue(root.hasList())
+        assertFalse(root.copy(children=null).hasList())
+    }
+
     @Test fun scrollAndUndo() {
         val list = ScrollList()
         val first = listOf("vitalidade","agilidade","sabedoria","golpes críticos","AL","danos")
