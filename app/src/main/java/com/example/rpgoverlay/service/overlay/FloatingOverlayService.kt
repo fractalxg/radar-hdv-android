@@ -12,8 +12,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import com.example.rpgoverlay.R
 import com.example.rpgoverlay.RPGOverlayApp
-import com.example.rpgoverlay.domain.Area
-import com.example.rpgoverlay.domain.Box
+import com.example.rpgoverlay.domain.*
 import com.example.rpgoverlay.service.capture.ScreenCaptureService
 import kotlinx.coroutines.*
 import java.util.UUID
@@ -51,6 +50,10 @@ class FloatingOverlayService : Service() {
     private var editor: AreaEditor? = null
     private var screen = Point()
     private var draft: Area? = null
+    private val ancestors = mutableListOf<Area>()
+    private var title = ""
+    private var selecting = false
+    private val boundary get() = ancestors.lastOrNull()?.box ?: Box(0,0,screen.x,screen.y)
     private var reading = false
     private var mini = false
     private var paused = false
@@ -58,7 +61,7 @@ class FloatingOverlayService : Service() {
     private var revision = 0
     private var interval = 500L
     private val results = mutableListOf<ResultRow>()
-    private data class ResultRow(val area: Area, val image: ImageView, val label: TextView)
+    private data class ResultRow(val area: Area, val image: ImageView, val label: TextView, var recognition: Recognition? = null)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
     private fun background(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
@@ -113,6 +116,7 @@ class FloatingOverlayService : Service() {
         params.x = dp(12)
         params.y = dp(24)
         draft = null
+        ancestors.clear()
         render()
     }
 
@@ -174,6 +178,7 @@ class FloatingOverlayService : Service() {
         revision++
         frozen = false
         snapshot = false
+        selecting = false
         results.clear()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(panel.windowToken,0)
         params.flags = params.flags or LayoutParams.FLAG_NOT_FOCUSABLE
@@ -208,7 +213,12 @@ class FloatingOverlayService : Service() {
                     areas.forEach { a ->
                         body.caption(a.name, mint, 17)
                         if (a.matches(screen.x,screen.y)) {
-                            body.preview(a)
+                            val fields = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y).outputs()
+                            fields.forEachIndexed { index, field ->
+                                if (field.id != a.id) body.caption("Campo " + (index+1) +
+                                    if (field.text) "  ·  Texto" else "  ·  Imagem",gray)
+                                body.preview(field)
+                            }
                             body.action("Calibrar") { edit(a) }
                         } else body.caption("Gire a tela para a orientação original.",peach)
                     }
@@ -253,25 +263,72 @@ class FloatingOverlayService : Service() {
     }
     private fun notice(s: String) = Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
     private fun newArea() {
+        title = ""
+        ancestors.clear()
         draft = Area(UUID.randomUUID().toString(),"",true,Box(0,0,0,0),screen.x,screen.y,false)
         deleting = null
         render()
     }
     private fun edit(a: Area) {
-        draft = a.copy(box = a.bounds(screen.x,screen.y),width = screen.x,height = screen.y)
+        ancestors.clear()
+        title = a.name
+        draft = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y)
         reading = false
         deleting = null
         render()
     }
 
+    private fun enter(child: Area) {
+        ancestors.add(draft ?: return)
+        draft = child
+        render()
+    }
+
+    private fun up(keep: Boolean) {
+        val parent = ancestors.removeAt(ancestors.lastIndex)
+        draft = if (keep) parent.withChild(requireNotNull(draft)) else parent
+        render()
+    }
+
+    private fun addChild(selection: Box? = null) {
+        val parent = draft ?: return
+        if (parent.box.w < 8 || parent.box.h < 8) return notice("Amplie a área primeiro.")
+        val initial = selection ?: Box(parent.box.x,parent.box.y,0,0)
+        enter(Area(UUID.randomUUID().toString(),"",true,initial,screen.x,screen.y,false))
+        if (selection != null) drawArea(discardOnCancel = true)
+    }
+
+    private fun commitDefinition() {
+        var root = draft ?: return
+        if (root.box.w == 0) return notice("Desenhe a área primeiro.")
+        for (parent in ancestors.asReversed()) root = parent.withChild(root)
+        val key = title.trim()
+        if (key.isEmpty()) return notice("Nomeie a definição no topo.")
+        if (areas.any { it.id != root.id && it.name.equals(key,true) })
+            return notice("Escolha outro nome para a definição.")
+        save(areas.filter { it.id != root.id } + root.copy(name = key))
+        ancestors.clear()
+        draft = null
+        paused = false
+        reading = true
+        render()
+    }
+
     private fun LinearLayout.form(a: Area) {
+        val nested = ancestors.isNotEmpty()
+        if (nested) {
+            caption("Subárea  ·  nível " + ancestors.size,peach)
+            action("←  Voltar e manter subárea") {
+                if (a.box.w > 0) up(true) else notice("Desenhe a área primeiro.")
+            }
+        }
         val name = EditText(context).apply {
-            hint = "Nome da área, ex. Preço"
+            hint = "Nome da definição, ex. Mercado"
             setHintTextColor(gray)
             setTextColor(Color.WHITE)
             textSize = 16f
             setSingleLine()
-            setText(a.name)
+            setText(title)
             setSelection(text.length)
             background = background(slate,10)
             setPadding(dp(12),dp(12),dp(12),dp(12))
@@ -290,13 +347,14 @@ class FloatingOverlayService : Service() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: android.text.Editable?) {
-                    draft = draft?.copy(name = s.toString())
+                    title = s.toString()
                 }
             })
         }
         addView(name,-1,-2)
         fun change(value: Area) {
-            draft = value.copy(name = name.text.toString())
+            draft = if (value.box == a.box) value
+                else value.reframe(value.box.inside(boundary,value.square))
             render(keepPosition = true)
         }
         row().apply {
@@ -313,14 +371,30 @@ class FloatingOverlayService : Service() {
         val b = a.box
         action(if (b.w == 0) "Desenhar na tela" else "Ajustar na tela",b.w == 0) { drawArea() }
         if (b.w > 0) {
+            action("+  Criar subárea") { addChild() }
+            a.children.orEmpty().forEachIndexed { index, child ->
+                val line = row()
+                line.action("Editar " + (index+1) + if (child.text) " · Texto" else " · Imagem") { enter(child) }
+                line.action(if (deleting == child.id) "Confirmar" else "Remover") {
+                    if (deleting == child.id) {
+                        deleting = null
+                        change(a.copy(children = a.children.orEmpty().filterNot { it.id == child.id }))
+                    } else {
+                        deleting = child.id
+                        render(true)
+                    }
+                }
+            }
+            if (!a.children.isNullOrEmpty()) caption("Somente os campos internos serão retornados.",peach)
+            if (a.text) caption("Toque em uma palavra ou arraste sobre o trecho para criar uma subárea.",mint)
             preview(a)
             caption("X " + b.x + "   Y " + b.y + "      " + b.w + " × " + b.h + " px", mint)
             fun adjust(x: Int = 0, y: Int = 0, w: Int = 0, h: Int = 0) {
-                val maxW = screen.x-b.x
-                val maxH = screen.y-b.y
-                val edge = (b.w+w+h).coerceIn(8,minOf(maxW,maxH))
-                val box = Box(b.x+x,b.y+y, if (a.square) edge else (b.w+w).coerceIn(8,maxW),
-                    if (a.square) edge else (b.h+h).coerceIn(8,maxH))
+                val maxW = boundary.x+boundary.w-b.x
+                val maxH = boundary.y+boundary.h-b.y
+                val edge = (b.w+w+h).coerceIn(minOf(8,maxW,maxH),minOf(maxW,maxH))
+                val box = Box(b.x+x,b.y+y, if (a.square) edge else (b.w+w).coerceIn(minOf(8,maxW),maxW),
+                    if (a.square) edge else (b.h+h).coerceIn(minOf(8,maxH),maxH))
                 change(a.copy(box = box.fit(screen.x,screen.y)))
             }
             row().apply {
@@ -339,48 +413,44 @@ class FloatingOverlayService : Service() {
             }
         }
         row().apply {
-            action("Cancelar") { draft = null; render() }
-            action("Salvar",true) {
-                val title = name.text.toString().trim()
-                when {
-                    title.isEmpty() -> notice("Informe o nome da área.")
-                    b.w == 0 -> notice("Desenhe uma área primeiro.")
-                    areas.any { it.id != a.id && it.name.equals(title,true) } -> notice("Escolha outro nome.")
-                    else -> {
-                        save(areas.filter { it.id != a.id } + a.copy(name = title))
-                        draft = null
-                        reading = true
-                        paused = false
-                        render()
-                    }
-                }
+            action(if (nested) "Descartar subárea" else "Cancelar") {
+                if (nested) up(false) else { draft = null; render() }
             }
+            action("Salvar tudo",true) { commitDefinition() }
         }
     }
 
-    private fun drawArea() {
+    private fun drawArea(discardOnCancel: Boolean = false) {
         val a = draft ?: return
         var selection = a.box.takeIf { it.w > 0 }
         val dimensions = TextView(this)
-        val layer = AreaEditor(this,a.square,selection) {
+        val layer = AreaEditor(this,a.square,selection,ancestors.lastOrNull()?.box) {
             selection = it
             dimensions.text = "⠿   " + it.w + " × " + it.h + " px"
         }
         val full = LayoutParams(-1,-1,LayoutParams.TYPE_APPLICATION_OVERLAY,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT)
+        selection?.let { target ->
+            // Place the compact toolbar on the opposite side of the selection.
+            params.y = if (target.y + target.h/2 < screen.y/2) (screen.y-dp(165)).coerceAtLeast(0) else dp(12)
+        }
         wm.removeViewImmediate(panel)
         wm.addView(layer,full)
         editor = layer
         panel.removeAllViews()
         wm.addView(panel,params)
         render()
-        dimensions.text = "⠿   Arraste para desenhar"
+        dimensions.text = selection?.let { "⠿   " + it.w + " × " + it.h + " px" }
+            ?: "⠿   Arraste para desenhar"
         dimensions.setTextColor(mint)
         dimensions.gravity = Gravity.CENTER
         panel.addView(dimensions,-1,dp(38))
         drag(dimensions)
         panel.row().apply {
-            action("Cancelar") { removeEditor(); render() }
+            action("Cancelar") {
+                removeEditor()
+                if (discardOnCancel) up(false) else render()
+            }
             action("Conferir",true) {
                 val box = selection
                 if (box == null) notice("Arraste na tela para marcar uma área.")
@@ -390,7 +460,7 @@ class FloatingOverlayService : Service() {
                         notice("Desenhe uma região maior.")
                         return@action
                     }
-                    draft = a.copy(box = clipped)
+                    draft = a.reframe(clipped.inside(boundary,a.square))
                     removeEditor()
                     render()
                 }
@@ -411,7 +481,9 @@ class FloatingOverlayService : Service() {
         }
         addView(image,-1,dp(if (area.text) 60 else 96))
         val label = caption(if (reading && paused) "Leitura pausada" else "Aguardando recorte…")
-        results.add(ResultRow(area,image,label))
+        val result = ResultRow(area,image,label)
+        results.add(result)
+        if (!reading && area.text) enableSelection(result)
         if (!reading || !paused) {
             val button = action("Conferir sem painel") {
                 if (frozen) {
@@ -422,6 +494,52 @@ class FloatingOverlayService : Service() {
                 }
             }
             button.tag = "snapshot"
+        }
+    }
+
+    // Hit-test the exact recognition that is visible, even when the next frame arrives.
+    private fun enableSelection(row: ResultRow) {
+        val label = row.label
+        label.textSize = 17f
+        label.setLineSpacing(dp(6).toFloat(),1f)
+        label.setTextColor(mint)
+        var anchor = 0
+        label.setOnTouchListener { _, event ->
+            val recognition = row.recognition ?: return@setOnTouchListener false
+            val position = label.getOffsetForPosition(event.x,event.y)
+                .coerceIn(0,recognition.text.lastIndex.coerceAtLeast(0))
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    selecting = true
+                    anchor = position
+                    label.parent.requestDisallowInterceptTouchEvent(true)
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    selecting = false
+                    label.text = recognition.text
+                    label.parent.requestDisallowInterceptTouchEvent(false)
+                    return@setOnTouchListener true
+                }
+                MotionEvent.ACTION_UP -> {
+                    selecting = false
+                    label.parent.requestDisallowInterceptTouchEvent(false)
+                    label.text = recognition.text
+                    val selection = recognition.selection(anchor,position,row.area.box)
+                    if (selection != null) label.post {
+                        if (row in results && editor == null && isRunning) addChild(selection)
+                    }
+                    else notice("Selecione uma palavra ou desenhe a subárea.")
+                    return@setOnTouchListener true
+                }
+            }
+            val highlight = android.text.SpannableString(recognition.text)
+            for (word in recognition.words) {
+                if (word.start <= maxOf(position,anchor) && word.end > minOf(position,anchor))
+                    highlight.setSpan(android.text.style.BackgroundColorSpan(0xFF346B60.toInt()),
+                        word.start,word.end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            label.text = highlight
+            true
         }
     }
 
@@ -447,7 +565,7 @@ class FloatingOverlayService : Service() {
                 manager.drainFrames()
                 continue
             }
-            if (frozen) {
+            if (frozen || selecting) {
                 manager.drainFrames()
                 continue
             }
@@ -485,10 +603,11 @@ class FloatingOverlayService : Service() {
                     }
                 }
                 for (result in rows) {
-                    if (current != revision) break
+                    if (current != revision || selecting) break
                     val area = result.area
                     val b = area.bounds(frame.width,frame.height)
                     if (!single && overlay.intersects(b.x,b.y,b.x+b.w,b.y+b.h)) {
+                        result.recognition = null
                         result.label.text = "Mova o painel ou confira sem ele."
                         result.image.setImageDrawable(null)
                         continue
@@ -498,15 +617,17 @@ class FloatingOverlayService : Service() {
                             val cut = Bitmap.createBitmap(frame,b.x,b.y,b.w,b.h)
                             if (cut === frame) frame.copy(Bitmap.Config.ARGB_8888,false) else cut
                         }
-                        val text = if (area.text) {
-                            manager.read(crop).ifBlank { "Nenhum texto reconhecido" }
-                        } else "Imagem   ·   " + b.w + " × " + b.h + " px"
-                        if (current != revision) break
+                        val recognized = if (area.text) manager.read(crop) else null
+                        val text = recognized?.text?.ifBlank { "Nenhum texto reconhecido" }
+                            ?: ("Imagem   ·   " + b.w + " × " + b.h + " px")
+                        if (current != revision || selecting) break
+                        result.recognition = recognized?.takeIf { it.words.isNotEmpty() }
                         result.image.setImageBitmap(crop)
                         if (result.label.text.toString() != text) result.label.text = text
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
+                        result.recognition = null
                         result.label.text = "Falha na leitura. Tentando novamente…"
                     }
                 }

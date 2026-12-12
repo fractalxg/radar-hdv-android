@@ -1,6 +1,9 @@
 package com.example.rpgoverlay.service.capture
 
 import android.annotation.SuppressLint
+import com.example.rpgoverlay.domain.Box
+import com.example.rpgoverlay.domain.Word
+import com.example.rpgoverlay.domain.Recognition
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -141,7 +144,25 @@ class ScreenCaptureManager(
         acquireFrameWithRetry(3, 35)
     }
 
-    suspend fun read(bitmap: Bitmap): String = recognizeTextFromBitmap(bitmap).text
+    suspend fun read(bitmap: Bitmap): Recognition {
+        val result = recognizeTextFromBitmap(bitmap)
+        val text = StringBuilder()
+        val words = mutableListOf<Word>()
+        for (block in result.textBlocks) for (line in block.lines) {
+            if (text.isNotEmpty()) text.append('\n')
+            val offset = text.length
+            text.append(line.text)
+            var cursor = 0
+            for (element in line.elements) {
+                val start = line.text.indexOf(element.text,cursor)
+                if (start < 0) continue
+                cursor = start + element.text.length
+                val r = element.boundingBox ?: continue
+                words.add(Word(offset+start,offset+cursor,Box(r.left,r.top,r.width(),r.height())))
+            }
+        }
+        return Recognition(text.toString(),words)
+    }
 
     private suspend fun acquireFrameWithRetry(maxAttempts: Int, delayMs: Long): Bitmap? {
         for (i in 0 until maxAttempts) {

@@ -8,8 +8,10 @@ Leitor flutuante de regiões da tela para Android. Cada identificação tem nome
 2. Volte ao jogo ou à tela de teste e abra **Áreas → Criar área**. Informe um nome único, por exemplo Preço. Escolha **Texto OCR** ou **Imagem**, depois retângulo ou quadrado.
 3. Toque em **Desenhar na tela** e arraste na diagonal. Arraste o centro para mover e os cantos para redimensionar. O cabeçalho do painel também pode ser arrastado. Durante o desenho, os toques ficam no editor até conferir ou cancelar.
 4. Toque em **Conferir**. Veja o recorte e, para texto, a transcrição. Use as setas para mover um pixel e os controles de largura e altura para refinar. Se a janela cobrir o alvo, toque em **Conferir sem painel** para uma prévia fixa. Volte ao vivo para retomar as leituras.
-5. Toque em **Salvar** para ir a **Leitura**. Crie outra área de imagem, altere o conteúdo no jogo e confira os dois resultados. Toque em **Calibrar** para revisar uma área.
-6. Encerre pelo × ou pela tela inicial. Ao reabrir, confira se o painel começa em **Leitura** com as duas áreas. As áreas ficam associadas à orientação da tela. Salve antes de girar o aparelho.
+5. Para escolher o retorno, toque em uma palavra reconhecida ou arraste pelo trecho. A borda verde mostra a seleção na tela. A laranja delimita a área de origem. Ajuste pelos cantos ou pelo centro e toque em **Conferir**. O app guarda a posição para ler o conteúdo que aparecer ali, mesmo que o valor mude.
+6. Use **Voltar e manter subárea** para selecionar outro trecho no mesmo nível. **Criar subárea** também permite desenhar manualmente campos de texto ou imagem dentro de qualquer área. Mover e redimensionar a região externa reposiciona seus campos internos.
+7. Toque em **Salvar tudo** em qualquer nível. Em **Leitura**, cada definição aparece com um único nome e retorna somente os campos internos finais. Sem subáreas, toda a região é lida. Em **Calibrar**, edite ou remova campos individuais e salve novamente.
+8. Encerre e reabra o painel. Verifique se a definição retorna com todos os campos na orientação original. Salve antes de girar o aparelho.
 
 Apenas as definições das áreas são persistidas. As imagens e os textos da sessão ficam em memória. O painel recolhido suspende o processamento e mantém a autorização de captura até o encerramento. O intervalo é ajustável em Configurações.
 

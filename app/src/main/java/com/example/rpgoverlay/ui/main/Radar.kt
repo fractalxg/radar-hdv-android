@@ -26,6 +26,7 @@ import com.example.rpgoverlay.service.capture.ScreenCaptureService
 import com.example.rpgoverlay.service.overlay.FloatingOverlayService
 import com.google.gson.Gson
 import com.example.rpgoverlay.service.overlay.AreaStore
+import com.example.rpgoverlay.domain.outputs
 import kotlinx.coroutines.*
 import java.io.File
 
@@ -119,9 +120,10 @@ private fun Home(updates: UpdateControls, start: () -> Unit, stop: () -> Unit) {
             }
             val summary: @Composable () -> Unit = {
                 Block {
-                    Text("Áreas salvas", color = amber)
+                    Text("Definições salvas", color = amber)
                     Text(areas.size.toString(), style = MaterialTheme.typography.displaySmall)
-                    Text("Texto   " + areas.count { it.text } + "     Imagem   " + areas.count { !it.text }, color = mint)
+                    val fields = areas.flatMap { it.outputs() }
+                    Text("Texto   " + fields.count { it.text } + "     Imagem   " + fields.count { !it.text }, color = mint)
                 }
             }
             if (wide) Row(horizontalArrangement = gap) {
@@ -142,7 +144,7 @@ private fun Home(updates: UpdateControls, start: () -> Unit, stop: () -> Unit) {
                         Text(area.box.w.toString() + " × " + area.box.h + " px   ·   " +
                             if (area.width > area.height) "Paisagem" else "Retrato", fontSize = 13.sp)
                     }
-                    Text(if (area.text) "Texto" else "Imagem", color = mint)
+                    Text(if (!area.children.isNullOrEmpty()) "Campos · " + area.outputs().size else if (area.text) "Texto" else "Imagem", color = mint)
                 }
             }
         }

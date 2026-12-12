@@ -5,10 +5,11 @@ import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
 import com.example.rpgoverlay.domain.Box
+import com.example.rpgoverlay.domain.inside
 import kotlin.math.abs
 
 /** Only installed while drawing. Coordinates are stored in display pixels. */
-internal class AreaEditor(context: Context, private val square: Boolean, initial: Box?,
+internal class AreaEditor(context: Context, private val square: Boolean, initial: Box?, private val limit: Box?,
                           val changed: (Box) -> Unit) : View(context) {
     private val density = resources.displayMetrics.density
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -21,8 +22,14 @@ internal class AreaEditor(context: Context, private val square: Boolean, initial
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(origin)
-        val b = box ?: return
         canvas.translate(-origin[0].toFloat(), -origin[1].toFloat())
+        limit?.let {
+            brush.style = Paint.Style.STROKE
+            brush.strokeWidth = 2*density
+            brush.color = 0xFFFFB990.toInt()
+            canvas.drawRect(it.x.toFloat(),it.y.toFloat(),(it.x+it.w).toFloat(),(it.y+it.h).toFloat(),brush)
+        }
+        val b = box ?: return
         val r = RectF(b.x.toFloat(), b.y.toFloat(), (b.x+b.w).toFloat(), (b.y+b.h).toFloat())
         brush.color = 0x255DEACE
         brush.style = Paint.Style.FILL
@@ -40,8 +47,8 @@ internal class AreaEditor(context: Context, private val square: Boolean, initial
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val x = event.rawX.toInt().coerceIn(origin[0], origin[0]+width)
-        val y = event.rawY.toInt().coerceIn(origin[1], origin[1]+height)
+        val x = event.rawX.toInt().coerceIn(limit?.x ?: origin[0], limit?.let { it.x+it.w } ?: (origin[0]+width))
+        val y = event.rawY.toInt().coerceIn(limit?.y ?: origin[1], limit?.let { it.y+it.h } ?: (origin[1]+height))
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 start = box
@@ -53,7 +60,7 @@ internal class AreaEditor(context: Context, private val square: Boolean, initial
                     val bottom = b.y+b.h
                     val nearX = minOf(abs(x-b.x),abs(x-right)) < 18*density
                     val nearY = minOf(abs(y-b.y),abs(y-bottom)) < 18*density
-                    if (nearX && nearY) {
+                    if (nearX && nearY && !(abs(x-b.x-b.w/2) < b.w/4 && abs(y-b.y-b.h/2) < b.h/4)) {
                         ax = if (x < b.x+b.w/2) right else b.x
                         ay = if (y < b.y+b.h/2) bottom else b.y
                     } else if (x in b.x..right && y in b.y..bottom) mode = 1
@@ -66,8 +73,9 @@ internal class AreaEditor(context: Context, private val square: Boolean, initial
                         y = (b.y+y-ay).coerceIn(origin[1], origin[1]+(height-b.h).coerceAtLeast(0)))
                 } else Box.between(ax,ay,x,y,square)
                 if (next.w >= 8 && next.h >= 8) {
-                    box = next
-                    changed(next)
+                    val confined = limit?.let { next.inside(it,square) } ?: next
+                    box = confined
+                    changed(confined)
                     invalidate()
                 }
             }
