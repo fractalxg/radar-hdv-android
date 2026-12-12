@@ -11,6 +11,14 @@ internal class TrainingStore(context: Context) {
     val rules = gson.fromJson(prefs.getString("rules","[]"),Array<TextRule>::class.java).toMutableList()
     private var engine = Extraction(rules)
 
+    fun remove(id: String) {
+        rules.removeAll { it.id == id }
+        engine = Extraction(rules)
+        val editor = prefs.edit().putString("rules",gson.toJson(rules))
+        prefs.all.keys.filter { it.contains(":$id:") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     fun add(name: String, code: String): TextRule {
         val title = name.trim()
         require(title.isNotEmpty()) { "Informe o nome da regex." }

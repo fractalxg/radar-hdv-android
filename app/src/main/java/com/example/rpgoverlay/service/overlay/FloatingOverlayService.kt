@@ -69,7 +69,9 @@ class FloatingOverlayService : Service() {
     private var revision = 0
     private var interval = 500L
     private val results = mutableListOf<ResultRow>()
-    private data class ResultRow(val area: Area, val image: ImageView, val label: TextView, var recognition: Recognition? = null)
+    private data class ResultRow(val area: Area, val image: ImageView, val label: TextView, var recognition: Recognition? = null,
+        var page: List<String> = emptyList())
+    private val collections = mutableMapOf<String, ScrollList>()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
     private fun background(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
@@ -371,6 +373,10 @@ class FloatingOverlayService : Service() {
                 body.trainingPage()
                 snapshot = results.isNotEmpty()
             } else if (reading) {
+                if (collections.values.any { it.size > 0 }) body.action("Novo item · limpar todas as listas") {
+                    collections.clear()
+                    render()
+                }
                 if (areas.isEmpty()) {
                     body.caption("Salve uma área para iniciar a leitura.")
                     body.action("Criar área",true) { tab = Tab.AREAS; newArea() }
@@ -427,6 +433,9 @@ class FloatingOverlayService : Service() {
             if (after == null || after.box.w != before.box.w || after.box.h != before.box.h)
                 references.put(before.id,null)
         }
+        val previous = areas.flatMap { it.outputs() }.associateBy { it.id }
+        val fields = next.flatMap { it.outputs() }
+        collections.keys.retainAll(fields.filter { it.text && it.listMode != null && previous[it.id]?.listMode == it.listMode }.map { it.id }.toSet())
         store.save(next)
         areas.clear()
         areas.addAll(next)
@@ -556,6 +565,23 @@ class FloatingOverlayService : Service() {
             action("Sem filtro",selected == null) { choose(null) }
             for (rule in trainingStore.rules) {
                 action(rule.name + "\n" + rule.code,rule == selected) { choose(rule) }
+                val confirmation = LinearLayout(context).apply confirm@ {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                    caption("Excluir também remove este filtro de todas as áreas e apaga as correções dele.",peach)
+                    row().apply {
+                        action("Cancelar") { this@confirm.visibility = View.GONE }
+                        action("Confirmar exclusão") {
+                            save(areas.map { it.withoutRule(rule.id) })
+                            draft = draft?.withoutRule(rule.id)
+                            for (i in ancestors.indices) ancestors[i] = ancestors[i].withoutRule(rule.id)
+                            trainingStore.remove(rule.id)
+                            render(true)
+                        }
+                    }
+                }
+                action("Excluir · " + rule.name) { confirmation.visibility = View.VISIBLE }
+                addView(confirmation,-1,-2)
             }
             caption("Nova regex",mint,16)
             val name = input("Nome, ex. Preço")
@@ -749,7 +775,14 @@ class FloatingOverlayService : Service() {
                 addView(image,-1,dp(if (area.text) 52 else 100))
                 val status = caption("Aguardando captura…")
                 results.add(ResultRow(area,image,status))
-                if (area.text) samples[area.id] = TrainingEntry(area,this)
+                if (area.text) {
+                    val entry = TrainingEntry(area,this)
+                    samples[area.id] = entry
+                    collections[area.id]?.takeIf { it.size > 0 }?.let {
+                        caption("Coleta de Leitura · ${it.size} linhas",mint)
+                        entry.original.setText(it.raw)
+                    }
+                }
             }
         }
         if (samples.isNotEmpty()) {
@@ -789,6 +822,17 @@ class FloatingOverlayService : Service() {
             action("Imagem",!a.text) { change(a.copy(text = false)) }
         }
         if (a.text) {
+            row().apply {
+                action("Simples",a.listMode == null) { change(a.copy(listMode = null)) }
+                action("Lista",a.listMode == ListMode.ROWS) { change(a.copy(listMode = ListMode.ROWS)) }
+                action("Preços",a.listMode == ListMode.PRICES) { change(a.copy(listMode = ListMode.PRICES)) }
+            }
+            if (a.listMode != null) {
+                caption(if (a.listMode == ListMode.PRICES)
+                    "Enquadre as duas colunas numéricas com a divisória no centro. Exclua ícones, cabeçalho e média."
+                    else "Enquadre toda a parte visível da lista. Adicione trechos em Leitura.")
+                caption("A regex é aplicada linha por linha.",mint)
+            }
             rulePicker(a)
             if (!a.children.isNullOrEmpty()) caption("A leitura usa as regex dos campos finais. Para filtrar um campo interno, edite a subárea.")
         }
@@ -912,6 +956,32 @@ class FloatingOverlayService : Service() {
         val result = ResultRow(area,image,label)
         results.add(result)
         if (!reading && area.text) enableSelection(result)
+        if (reading && area.text && area.listMode != null) {
+            val list = collections.getOrPut(area.id) { ScrollList() }
+            caption("Comece no topo. Role para baixo mantendo linhas em comum e aguarde a prévia. Limpe ao trocar de item.")
+            val total = caption("",mint)
+            fun update() {
+                val value = trainingStore.evaluate(area,list.raw).finalValue ?: "Sem correspondência"
+                total.text = if (list.size == 0) "Nenhum trecho adicionado"
+                    else "Coleta · ${list.size} linhas\n$value"
+            }
+            row().apply {
+                action("+ Trecho",true) {
+                    val page = result.page
+                    if (page.isEmpty()) notice("Aguarde a leitura de linhas completas.")
+                    else {
+                        val added = list.append(page)
+                        if (added == 0) notice("Trecho já incluído.")
+                        else if (added == page.size && list.size > added)
+                            notice("Sem linhas em comum. Confira se faltou algum trecho.")
+                        update()
+                    }
+                }
+                action("Desfazer") { list.undo(); update() }
+                action("Limpar") { list.clear(); update() }
+            }
+            update()
+        }
     }
 
     private fun LinearLayout.snapshotAction() {
@@ -1074,6 +1144,7 @@ class FloatingOverlayService : Service() {
                 for (result in rows) {
                     if (current != revision || selecting) break
                     if (result.area.id in dynamicIds && result.area.id !in moved) {
+                        result.page = emptyList()
                         result.image.setImageDrawable(null)
                         result.label.text = "Sem posição confirmada"
                         continue
@@ -1081,6 +1152,7 @@ class FloatingOverlayService : Service() {
                     val area = moved[result.area.id] ?: result.area
                     val b = area.bounds(frame.width,frame.height)
                     if (!single && overlay.intersects(b.x,b.y,b.x+b.w,b.y+b.h)) {
+                        result.page = emptyList()
                         result.recognition = null
                         result.label.text = "Mova o painel ou confira sem ele."
                         result.image.setImageDrawable(null)
@@ -1092,7 +1164,12 @@ class FloatingOverlayService : Service() {
                             if (cut === frame) frame.copy(Bitmap.Config.ARGB_8888,false) else cut
                         }
                         val recognized = if (area.text) manager.read(crop) else null
-                        val raw = recognized?.text.orEmpty()
+                        if (current != revision || selecting) break
+                        val mode = area.listMode
+                        val raw = if (mode != null && recognized != null && (training || reading)) {
+                            result.page = recognized.rows(mode,crop.width,crop.height)
+                            result.page.joinToString("\n")
+                        } else recognized?.text.orEmpty()
                         val text = when {
                             !area.text -> "Imagem   ·   " + b.w + " × " + b.h + " px"
                             training -> "OCR original ou exemplo"
@@ -1110,6 +1187,7 @@ class FloatingOverlayService : Service() {
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
+                        result.page = emptyList()
                         result.recognition = null
                         result.label.text = "Falha na leitura. Tentando novamente…"
                     }

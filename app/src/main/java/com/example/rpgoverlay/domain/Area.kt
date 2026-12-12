@@ -27,7 +27,7 @@ data class Box(val x: Int, val y: Int, val w: Int, val h: Int) {
 }
 
 data class Area(val id: String, val name: String, val text: Boolean, val box: Box,
-                val width: Int, val height: Int, val square: Boolean, val children: List<Area>? = null, val ruleId: String? = null) {
+                val width: Int, val height: Int, val square: Boolean, val children: List<Area>? = null, val ruleId: String? = null, val listMode: ListMode? = null) {
     fun matches(w: Int, h: Int) = (width > height) == (w > h)
     fun bounds(w: Int, h: Int): Box {
         val scaled = box.scale(width, height, w, h)

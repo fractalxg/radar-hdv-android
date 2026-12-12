@@ -24,6 +24,10 @@ class Extraction(rules: List<TextRule>) {
     fun extract(area: Area, raw: String): String? {
         if (!area.text || raw.isBlank()) return null
         val id = area.ruleId ?: return raw
+        if (area.listMode != null) {
+            val single = area.copy(listMode = null)
+            return raw.lineSequence().mapNotNull { extract(single,it) }.joinToString("\n").ifBlank { null }
+        }
         val matcher = patterns[id]?.matcher(raw) ?: return null
         if (!matcher.find()) return null
         return matcher.group(if (matcher.groupCount() > 0) 1 else 0)?.takeIf { it.isNotBlank() }

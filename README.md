@@ -76,3 +76,10 @@ O workflow android-release valida a tag e calcula versionCode como 1 + major × 
 ## Teste de atualização
 
 Instale a primeira versão assinada e salve itens. Publique uma versão superior com a mesma chave. Confira o aviso, o botão na tela inicial e a verificação em **Configurações → Atualizações**. Teste também com notificações desativadas. Interrompa o download e negue a permissão de instalação para conferir as novas tentativas. Autorize a instalação e confirme no Android. Verifique a nova versão, a remoção do aviso e a preservação do catálogo.
+
+## Listas roláveis e filtros
+
+- Em Áreas, edite Características como Texto OCR → Lista. Desenhe a janela inteira de efeitos. Para Preços, use Texto OCR → Preços e enquadre as duas colunas numéricas com a divisória no centro, sem ícones, cabeçalho ou preço médio. Cada par sai como `649 | 74,000`. Linhas sem os dois valores reconhecidos são ignoradas.
+- Em Leitura, comece no topo. Aguarde a prévia e toque em **+ Trecho**. Role para baixo, deixe duas ou três linhas em comum e repita. O Radar compara o fim da coleta com o início da nova captura antes de aplicar a regex por linha. Trechos já contidos são ignorados. Se todas as linhas forem idênticas, não há como distinguir rolagem de repetição. Confira o total e use **Desfazer** se necessário.
+- Abra Treinar para revisar a coleta. Ela fica na memória da sobreposição. Limpe as listas antes de trocar de item. Encerrar o serviço descarta os trechos. As definições e correções aplicadas ficam salvas.
+- Em Regex, **Sem filtro** desvincula apenas o campo atual. **Excluir** pede confirmação e apaga a regra e suas correções de todas as áreas.
