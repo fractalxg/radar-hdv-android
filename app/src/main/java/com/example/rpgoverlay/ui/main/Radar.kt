@@ -180,7 +180,7 @@ private fun Preferences(updates: UpdateControls) {
                     }, { Text("$ms ms") })
                 }
             }
-            Text("A prévia fica na memória durante a sessão. Apenas as áreas e seus nomes são salvos.")
+            Text("Os recortes ficam na memória. Áreas, regex e correções aplicadas ficam salvas no aparelho.")
         }
         Block {
             Text("Atualizações", color = mint)

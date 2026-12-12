@@ -31,6 +31,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.re2j:re2j:1.8")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material3:material3")

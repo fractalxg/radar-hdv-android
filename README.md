@@ -13,13 +13,21 @@ Leitor flutuante de regiões da tela para Android. Cada identificação tem nome
 7. Toque em **Salvar tudo** em qualquer nível. Em **Leitura**, cada definição aparece com um único nome e retorna somente os campos internos finais. Sem subáreas, toda a região é lida. Em **Calibrar**, edite ou remova campos individuais e salve novamente.
 8. Encerre e reabra o painel. Verifique se a definição retorna com todos os campos na orientação original. Salve antes de girar o aparelho.
 
-Apenas as definições das áreas são persistidas. As imagens e os textos da sessão ficam em memória. O painel recolhido suspende o processamento e mantém a autorização de captura até o encerramento. O intervalo é ajustável em Configurações.
+As imagens e o texto bruto ficam na memória. As definições, regex e correções aplicadas são salvas no aparelho. O painel recolhido suspende o processamento e mantém a autorização de captura até o encerramento. O intervalo é ajustável em Configurações.
 
 ## Janela e bordas
 
-Na aba **Janela**, ajuste largura, altura e transparência. As preferências ficam salvas. Use **Mostrar todas** ou marque os nomes individualmente para ver as bordas das áreas salvas na orientação atual. Ocultar a borda mantém a leitura ativa.
+Na aba **⚙**, ajuste largura, altura e transparência em tempo real. As preferências ficam salvas. Use **Mostrar todas** ou marque os nomes individualmente para ver as bordas das áreas salvas na orientação atual. Ocultar a borda mantém a leitura ativa.
 
 Em **Leitura**, o botão **Conferir sem painel** no topo captura uma prévia de todos os campos sem a janela nem as bordas. Toque em **Prévia fixa · Voltar ao vivo** para retomar.
+
+## Regex e treino
+
+1. Em **Áreas**, escolha **Texto OCR** na área ou subárea. Abra **Regex**, escolha uma regra salva ou preencha nome e código. Exemplo de nome **Preço** com código `Preço:\s*([0-9.]+)`.
+2. Digite `Preço: 12.500 kamas` ou use o texto da prévia. **Testar regex** deve mostrar `12.500`. Toque em **Salvar e usar regex**, depois **Salvar tudo**. A biblioteca usa RE2, sem lookaround nem referências retroativas. Retorna o primeiro grupo da primeira ocorrência ou a ocorrência inteira quando não há grupos.
+3. Em **Treinar**, a captura fica fixa sem o painel. Os campos finais mostram o OCR, a extração e o valor previsto para o banco. Imagens aparecem como recortes. É possível digitar um exemplo na entrada do OCR.
+4. Substitua o valor final por `12500` e toque em **Aplicar correções**. Repita o teste com a mesma entrada. **Leitura** também aplica a correção. Altere o texto para `Preço: 12.900 kamas` e confira que o novo preço permanece intacto.
+5. Para desfazer, reproduza a entrada e toque em **Esquecer correção**. O app guarda o valor corrigido associado ao campo, à regex e ao hash do texto original. O treino não insere itens no catálogo nem altera o modelo de OCR.
 
 ## Desenvolvimento
 

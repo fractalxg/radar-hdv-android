@@ -1,6 +1,7 @@
 package com.example.rpgoverlay.service.overlay
 
 import android.app.*
+import androidx.core.widget.doAfterTextChanged
 import android.content.*
 import android.content.res.Configuration
 import android.graphics.*
@@ -53,7 +54,14 @@ class FloatingOverlayService : Service() {
     private val ancestors = mutableListOf<Area>()
     private var selecting = false
     private val boundary get() = ancestors.lastOrNull()?.box ?: Box(0,0,screen.x,screen.y)
-    private var reading = false
+    private enum class Tab { AREAS, READ, TRAIN, SETTINGS }
+    private var tab = Tab.AREAS
+    private val reading get() = tab == Tab.READ
+    private val training get() = tab == Tab.TRAIN
+    private fun show(next: Tab) {
+        tab = next
+        render()
+    }
     private var mini = false
     private var paused = false
     private var deleting: String? = null
@@ -84,7 +92,7 @@ class FloatingOverlayService : Service() {
                 LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply {
             alpha = 0.65f
         })
-        reading = areas.isNotEmpty()
+        if (areas.isNotEmpty()) tab = Tab.READ
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = background(ink,20)
@@ -168,7 +176,7 @@ class FloatingOverlayService : Service() {
                         moved = true
                         params.x = nx.coerceIn(0,(screen.x-panel.width).coerceAtLeast(0))
                         params.y = ny.coerceIn(0,(screen.y-panel.height).coerceAtLeast(0))
-                        if (!frozen) revision++
+                        if (!frozen && !training) revision++
                         wm.updateViewLayout(panel,params)
                     }
                 }
@@ -180,7 +188,7 @@ class FloatingOverlayService : Service() {
 
     private val options by lazy { getSharedPreferences("radar_window",MODE_PRIVATE) }
     private lateinit var outlines: GuideLayer
-    private var configuring = false
+    private val configuring get() = tab == Tab.SETTINGS
     private var snapshotButton: TextView? = null
 
     private fun visibilityList(): List<Guide> = areas.flatMap { area ->
@@ -212,21 +220,41 @@ class FloatingOverlayService : Service() {
                     override fun onProgressChanged(bar: SeekBar, position: Int, user: Boolean) {
                         val n = position+from
                         value.text = "$title   $n$unit"
-                        if (key == "transparency") {
-                            params.alpha = 1f-n/100f
-                            wm.updateViewLayout(panel,params)
+                        when (key) {
+                            "width" -> params.width = dp(n).coerceAtMost(screen.x-dp(8))
+                            "height" -> params.height = dp(n).coerceAtMost((screen.y-dp(76)).coerceAtLeast(dp(220)))
+                            else -> params.alpha = 1f-n/100f
                         }
-                    }
-                    override fun onStartTrackingTouch(bar: SeekBar) {}
-                    override fun onStopTrackingTouch(bar: SeekBar) {
-                        options.edit().putInt(key,bar.progress+from).apply()
-                        params.width = panelWidth()
-                        params.height = panelHeight()
                         params.x = params.x.coerceAtMost((screen.x-params.width).coerceAtLeast(0))
                         params.y = params.y.coerceAtMost((screen.y-params.height-dp(36)).coerceAtLeast(0))
                         wm.updateViewLayout(panel,params)
                     }
+                    override fun onStartTrackingTouch(bar: SeekBar) {}
+                    override fun onStopTrackingTouch(bar: SeekBar) {
+                        options.edit().putInt(key,bar.progress+from).apply()
+                    }
                 })
+            }
+            // Keep the gesture range stable as the overlay changes size under the finger.
+            if (key != "transparency") {
+                var left = 0f
+                var span = 1f
+                seek.setOnTouchListener { view, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        val loc = IntArray(2)
+                        view.getLocationOnScreen(loc)
+                        left = (loc[0]+view.paddingLeft).toFloat()
+                        span = (view.width-view.paddingLeft-view.paddingRight).coerceAtLeast(1).toFloat()
+                        view.parent.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (event.actionMasked != MotionEvent.ACTION_CANCEL)
+                        seek.progress = (((event.rawX-left)/span).coerceIn(0f,1f)*seek.max).roundToInt()
+                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        options.edit().putInt(key,seek.progress+from).apply()
+                        view.parent.requestDisallowInterceptTouchEvent(false)
+                    }
+                    true
+                }
             }
             addView(seek,-1,dp(42))
         }
@@ -278,6 +306,7 @@ class FloatingOverlayService : Service() {
         snapshot = false
         selecting = false
         results.clear()
+        samples.clear()
         snapshotButton = null
         updateGuides()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(panel.windowToken,0)
@@ -301,10 +330,22 @@ class FloatingOverlayService : Service() {
             bar.action("−") { mini = true; render() }.contentDescription = "Recolher"
             bar.action("×") { stopSelf() }.contentDescription = "Encerrar captura"
             val tabs = panel.row()
-            tabs.action("Áreas",!reading && !configuring) { configuring = false; reading = false; render() }
-            tabs.action("Leitura",reading && !configuring) { configuring = false; reading = true; render() }
-            tabs.action("Janela",configuring) { configuring = true; render() }
-            if (reading && !configuring && areas.isNotEmpty()) {
+            tabs.action("Áreas",tab == Tab.AREAS) { show(Tab.AREAS) }
+            tabs.action("Leitura",reading) { show(Tab.READ) }
+            tabs.action("Treinar",training) { show(Tab.TRAIN) }
+            tabs.action("⚙︎",configuring) { show(Tab.SETTINGS) }.apply {
+                textSize = 20f
+                contentDescription = "Configurações da janela"
+                layoutParams = LinearLayout.LayoutParams(dp(42),dp(42))
+            }
+            if (training && areas.any { it.matches(screen.x,screen.y) }) {
+                panel.action("Nova captura de teste") {
+                    if (samples.values.any { it.output.text.toString() != it.initial }) {
+                        notice("Aplique as correções antes de fazer outra captura.")
+                    } else render()
+                }
+            }
+            if (reading && areas.isNotEmpty()) {
                 val controls = panel.row()
                 controls.action(if (paused) "Retomar" else "Pausar") { paused = !paused; render() }
                 if (!paused) controls.snapshotAction()
@@ -317,10 +358,13 @@ class FloatingOverlayService : Service() {
             params.height = panelHeight()
             if (configuring) {
                 body.windowSettings()
+            } else if (training) {
+                body.trainingPage()
+                snapshot = results.isNotEmpty()
             } else if (reading) {
                 if (areas.isEmpty()) {
                     body.caption("Salve uma área para iniciar a leitura.")
-                    body.action("Criar área",true) { reading = false; newArea() }
+                    body.action("Criar área",true) { tab = Tab.AREAS; newArea() }
                 } else {
                     areas.forEach { a ->
                         body.caption(a.name, mint, 17)
@@ -383,7 +427,7 @@ class FloatingOverlayService : Service() {
     private fun edit(a: Area) {
         ancestors.clear()
         draft = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y)
-        reading = false
+        tab = Tab.AREAS
         deleting = null
         render()
     }
@@ -425,8 +469,188 @@ class FloatingOverlayService : Service() {
         ancestors.clear()
         draft = null
         paused = false
-        reading = true
+        tab = Tab.READ
         render()
+    }
+
+    private val trainingStore by lazy { TrainingStore(this) }
+    private val samples = mutableMapOf<String,TrainingEntry>()
+
+    private fun LinearLayout.input(prompt: String, initial: String = "", multiline: Boolean = false,
+                                   changed: (String) -> Unit = {}): EditText {
+        val field = EditText(context).apply {
+            hint = prompt
+            setHintTextColor(gray)
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                (if (multiline) android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+            maxLines = if (multiline) 5 else 1
+            if (!multiline) setSingleLine()
+            setText(initial)
+            setSelection(text.length)
+            background = background(slate,10)
+            setPadding(dp(12),dp(12),dp(12),dp(12))
+            isFocusable = false
+            setOnClickListener {
+                params.flags = params.flags and LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                params.softInputMode = LayoutParams.SOFT_INPUT_ADJUST_PAN
+                wm.updateViewLayout(panel,params)
+                isFocusableInTouchMode = true
+                requestFocus()
+                postDelayed({
+                    if (isAttachedToWindow && hasFocus())
+                        getSystemService(InputMethodManager::class.java).showSoftInput(this,0)
+                },150)
+            }
+            setOnEditorActionListener { _,_,_ ->
+                if (multiline) false else {
+                    dismissKeyboard()
+                    true
+                }
+            }
+            doAfterTextChanged { changed(it.toString()) }
+        }
+        addView(field,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(5) })
+        return field
+    }
+
+    private fun dismissKeyboard() {
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(panel.windowToken,0)
+        panel.findFocus()?.clearFocus()
+        params.flags = params.flags or LayoutParams.FLAG_NOT_FOCUSABLE
+        wm.updateViewLayout(panel,params)
+    }
+
+    private fun LinearLayout.rulePicker(area: Area) {
+        val selected = trainingStore.rules.find { it.id == area.ruleId }
+        val menu = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        action("Regex  ·  " + (selected?.name ?: "Sem filtro") + "  ▾") {
+            menu.visibility = if (menu.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        if (selected != null) caption(selected.code,mint)
+        addView(menu,-1,-2)
+        fun choose(rule: TextRule?) {
+            draft = draft?.copy(ruleId = rule?.id)
+            render(true)
+        }
+        menu.apply {
+            action("Sem filtro",selected == null) { choose(null) }
+            for (rule in trainingStore.rules) {
+                action(rule.name + "\n" + rule.code,rule == selected) { choose(rule) }
+            }
+            caption("Nova regex",mint,16)
+            val name = input("Nome, ex. Preço")
+            val code = input("Código, ex. ([0-9.]+)")
+            caption("Usa o primeiro grupo entre parênteses ou a primeira correspondência inteira. Sintaxe RE2.")
+            val example = input("Texto para testar",multiline = true)
+            if (area.box.w > 0) action("Usar texto da prévia") {
+                val captured = results.find { it.area.id == area.id }?.recognition?.text
+                if (captured.isNullOrBlank()) notice("Aguarde o OCR ou use Conferir sem painel.")
+                else example.setText(captured)
+            }
+            val hint = caption("")
+            action("Testar regex") {
+                dismissKeyboard()
+                try {
+                    val rule = TextRule("test","",code.text.toString())
+                    val output = Extraction(listOf(rule)).extract(area.copy(ruleId=rule.id),example.text.toString())
+                    hint.text = output?.let { "Resultado · $it" } ?: "Sem correspondência"
+                } catch (ex: IllegalArgumentException) {
+                    hint.text = "Regex inválida · " + ex.message
+                }
+            }
+            action("Salvar e usar regex",true) {
+                try {
+                    choose(trainingStore.add(name.text.toString(),code.text.toString()))
+                } catch (ex: IllegalArgumentException) {
+                    hint.text = ex.message
+                }
+            }
+        }
+    }
+
+    private inner class TrainingEntry(val area: Area, parent: LinearLayout) {
+        val original = parent.input("OCR ou exemplo manual",multiline = true)
+        private val extracted = parent.caption("",peach)
+        private val finalLabel = parent.caption("Valor para o banco",mint)
+        val output = parent.input("Valor corrigido",multiline = true)
+        private val reset = parent.action("Esquecer correção") {
+            trainingStore.applyCorrections(listOf(Triple(area,original.text.toString(),null)))
+            refresh()
+            notice("Correção removida.")
+        }
+        var initial = ""
+        private set
+        init {
+            original.doAfterTextChanged { refresh() }
+            output.doAfterTextChanged {
+                finalLabel.text = if (it.toString() == initial) "Valor para o banco" else "Valor para o banco · alterado"
+            }
+            refresh()
+        }
+        fun refresh() {
+            val raw = original.text.toString()
+            val value = trainingStore.evaluate(area,raw)
+            val name = trainingStore.rules.find { it.id == area.ruleId }?.name ?: "Sem filtro"
+            extracted.text = name + "  →  " + (value.extracted ?: "Sem resultado") +
+                if (value.correction != null) "\nCorreção salva aplicada" else ""
+            initial = value.finalValue.orEmpty()
+            output.setText(initial)
+            reset.visibility = if (value.correction == null) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun applySamples() {
+        dismissKeyboard()
+        val edits = samples.values.filter { it.output.text.toString() != it.initial }
+        if (edits.isEmpty()) return notice("Altere um valor para aplicar uma correção.")
+        if (edits.any { it.original.text.isBlank() || it.output.text.isBlank() })
+            return notice("Preencha o texto original e o valor corrigido.")
+        trainingStore.applyCorrections(edits.map {
+            Triple(it.area,it.original.text.toString(),it.output.text.toString())
+        })
+        edits.forEach { it.refresh() }
+        notice("Correções salvas. Repita o teste com a mesma entrada.")
+    }
+
+    private fun LinearLayout.trainingPage() {
+        caption("Prévia do banco",mint,17)
+        caption("A captura fica fixa. Edite o OCR para simular uma entrada ou o valor final para corrigir. O teste não grava itens.")
+        val compatible = areas.filter { it.matches(screen.x,screen.y) }
+        if (compatible.isEmpty()) {
+            caption("Salve uma área nesta orientação para começar.",peach)
+            return
+        }
+        for (root in compatible) {
+            caption(root.name,mint,17)
+            val fields = root.reframe(root.bounds(screen.x,screen.y),screen.x,screen.y).namedOutputs()
+            for ((path,area) in fields) {
+                if (path.isNotEmpty()) caption(path,Color.WHITE,15)
+                val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                addView(image,-1,dp(if (area.text) 52 else 100))
+                val status = caption("Aguardando captura…")
+                results.add(ResultRow(area,image,status))
+                if (area.text) samples[area.id] = TrainingEntry(area,this)
+            }
+        }
+        if (samples.isNotEmpty()) {
+            caption("As correções valem para este campo, regex e texto exato.")
+            action("Testar novamente com as mesmas entradas") {
+                if (samples.values.any { it.output.text.toString() != it.initial }) {
+                    notice("Aplique as correções antes de repetir o teste.")
+                } else {
+                    dismissKeyboard()
+                    samples.values.forEach { it.refresh() }
+                    notice("Teste concluído com os valores salvos.")
+                }
+            }
+            panel.action("Aplicar correções",true) { applySamples() }
+        }
     }
 
     private fun LinearLayout.form(a: Area) {
@@ -437,36 +661,9 @@ class FloatingOverlayService : Service() {
                 if (a.box.w > 0) up(true) else notice("Desenhe a área primeiro.")
             }
         }
-        val name = EditText(context).apply {
-            hint = if (nested) "Nome da subárea, ex. Preço" else "Nome da definição, ex. Mercado"
-            setHintTextColor(gray)
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setSingleLine()
-            setText(a.name)
-            setSelection(text.length)
-            background = background(slate,10)
-            setPadding(dp(12),dp(12),dp(12),dp(12))
-            isFocusableInTouchMode = false
-            isFocusable = false
-            setOnClickListener {
-                params.flags = params.flags and LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-                params.softInputMode = LayoutParams.SOFT_INPUT_ADJUST_PAN
-                wm.updateViewLayout(panel,params)
-                isFocusableInTouchMode = true
-                requestFocus()
-                postDelayed({ getSystemService(InputMethodManager::class.java).showSoftInput(this,0) },150)
-            }
-            setOnEditorActionListener { _,_,_ -> render(); true }
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) {
-                    draft = draft?.copy(name = s.toString())
-                }
-            })
+        val name = input(if (nested) "Nome da subárea, ex. Preço" else "Nome da definição, ex. Mercado",a.name) {
+            draft = draft?.copy(name = it)
         }
-        addView(name,-1,-2)
         fun change(value: Area) {
             draft = if (value.box == a.box) value
                 else value.reframe(value.box.inside(boundary))
@@ -476,6 +673,10 @@ class FloatingOverlayService : Service() {
         row().apply {
             action("Texto OCR",a.text) { change(a.copy(text = true)) }
             action("Imagem",!a.text) { change(a.copy(text = false)) }
+        }
+        if (a.text) {
+            rulePicker(a)
+            if (!a.children.isNullOrEmpty()) caption("A leitura usa as regex dos campos finais. Para filtrar um campo interno, edite a subárea.")
         }
         val b = a.box
         action("Desenhar na tela",b.w == 0) { drawArea() }
@@ -707,7 +908,7 @@ class FloatingOverlayService : Service() {
                 manager.drainFrames()
                 continue
             }
-            if (frozen || selecting) {
+            if (frozen || selecting || (training && !snapshot)) {
                 manager.drainFrames()
                 continue
             }
@@ -733,7 +934,10 @@ class FloatingOverlayService : Service() {
                 }
             }
             if (frame == null) {
-                if (single) notice("Sem quadro disponível. Tente novamente.")
+                if (single) {
+                    notice("Sem quadro disponível. Tente novamente.")
+                    if (training) rows.forEach { it.label.text = "Sem captura. Tente novamente ou digite um exemplo." }
+                }
                 continue
             }
             try {
@@ -758,11 +962,20 @@ class FloatingOverlayService : Service() {
                             if (cut === frame) frame.copy(Bitmap.Config.ARGB_8888,false) else cut
                         }
                         val recognized = if (area.text) manager.read(crop) else null
-                        val text = recognized?.text?.ifBlank { "Nenhum texto reconhecido" }
-                            ?: ("Imagem   ·   " + b.w + " × " + b.h + " px")
+                        val raw = recognized?.text.orEmpty()
+                        val text = when {
+                            !area.text -> "Imagem   ·   " + b.w + " × " + b.h + " px"
+                            training -> "OCR original ou exemplo"
+                            raw.isBlank() -> "Nenhum texto reconhecido"
+                            reading -> trainingStore.evaluate(area,raw).finalValue ?: "Sem correspondência"
+                            else -> raw
+                        }
                         if (current != revision || selecting) break
                         result.recognition = recognized?.takeIf { it.words.isNotEmpty() }
                         result.image.setImageBitmap(crop)
+                        samples[area.id]?.let { entry ->
+                            if (entry.original.text.isEmpty() && !entry.original.hasFocus()) entry.original.setText(raw)
+                        }
                         if (result.label.text.toString() != text) result.label.text = text
                     } catch (cancel: CancellationException) {
                         throw cancel
