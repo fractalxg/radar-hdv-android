@@ -68,7 +68,7 @@ class ScrollListTest {
             Word(0,3,Box(10,5,20,10)), Word(4,7,Box(10,25,20,10)),
             Word(8,11,Box(10,45,20,10)), Word(12,18,Box(60,6,30,10)),
             Word(19,25,Box(60,44,30,10))))
-        assertEquals(listOf("649 | 74,000","701 | 79,949"),scan.rows(ListMode.PRICES,100,100))
+        assertEquals(listOf("649 | 74,000","701 | 79,949"),scan.rows(100,100))
     }
 
     @Test fun perLine() {

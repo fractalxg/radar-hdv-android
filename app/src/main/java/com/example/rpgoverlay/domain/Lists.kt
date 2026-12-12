@@ -2,7 +2,10 @@ package com.example.rpgoverlay.domain
 
 import kotlin.math.abs
 
-enum class ListMode { ROWS, PRICES }
+enum class ListMode {
+    @com.google.gson.annotations.SerializedName(value = "ROWS", alternate = ["PRICES"])
+    ROWS
+}
 
 fun Area.withoutRule(id: String): Area = copy(
     ruleId = ruleId?.takeUnless { it == id },
@@ -12,7 +15,7 @@ fun Area.withoutRule(id: String): Area = copy(
 private val amount = Regex("""[0-9]+(?:[.,][0-9]+)*""")
 
 // ML Kit may return an entire column before the next one.
-fun Recognition.rows(mode: ListMode, width: Int, height: Int): List<String> {
+fun Recognition.rows(width: Int, height: Int): List<String> {
     fun Word.center() = box.y + box.h / 2
     val groups = mutableListOf<MutableList<Word>>()
     for (word in words.sortedBy { it.center() }) {
@@ -21,18 +24,24 @@ fun Recognition.rows(mode: ListMode, width: Int, height: Int): List<String> {
             groups.add(mutableListOf(word))
         else groups.last().add(word)
     }
+    val pairs = groups.count { it.size == 2 && it.all { word -> amount.matches(text.substring(word.start,word.end)) } && it.maxOf { w -> w.box.x } - it.minOf { w -> w.box.x } > width/4 }
     return groups.mapNotNull { group ->
-        if (group.any { it.box.y <= 0 || it.box.y + it.box.h >= height }) return@mapNotNull null
+        if (group.any { it.box.y < 0 || it.box.y + it.box.h > height }) return@mapNotNull null
         val sorted = group.sortedBy { it.box.x }
         fun List<Word>.content(separator: String) =
             joinToString(separator) { text.substring(it.start,it.end) }.trim()
-        if (mode == ListMode.ROWS) return@mapNotNull sorted.content(" ").ifBlank { null }
+        if (pairs == 0) return@mapNotNull sorted.content(" ").ifBlank { null }
         val (left,right) = sorted.partition { it.box.x + it.box.w/2 < width/2 }
         val a = left.content("")
         val b = right.content("")
         if (amount.matches(a) && amount.matches(b)) "$a | $b" else null
     }
 }
+
+// OCR sometimes joins a range separator to a digit ("4a 5" vs "4 a 5").
+private val rangeSpace = Regex("""(?<=\d)\s*a\s*(?=\d)""")
+private val spaces = Regex("""\s+""")
+fun String.rowKey() = trim().lowercase().replace(rangeSpace," a ").replace(spaces," ")
 
 class ScrollList {
     private val lines = mutableListOf<String>()
@@ -47,22 +56,25 @@ class ScrollList {
 
     // Require two consecutive matching OCR passes before accepting a changed viewport.
     fun observe(page: List<String>): Boolean {
-        if (candidate != page || page.isEmpty()) {
-            candidate = page
+        val keys = page.map { it.rowKey() }
+        if (candidate != keys || page.isEmpty()) {
+            candidate = keys
             gap = false
             return false
         }
-        if (processed == page && !gap) return false
+        if (processed == keys && !gap) return false
         if (gap) return false
-        processed = page
+        processed = keys
         return append(page, automatic = true) > 0
     }
 
     fun append(page: List<String>, automatic: Boolean = false): Int {
         gap = false
-        if (page.isEmpty() || lines.asSequence().windowed(page.size).any { it == page }) return 0
+        val keys = page.map { it.rowKey() }
+        val saved = lines.map { it.rowKey() }
+        if (page.isEmpty() || saved.asSequence().windowed(page.size).any { it == keys }) return 0
         val overlap = (minOf(lines.size,page.size) downTo 0).first {
-            lines.takeLast(it) == page.take(it)
+            saved.takeLast(it) == keys.take(it)
         }
         if (automatic && lines.isNotEmpty() && overlap == 0) {
             gap = true

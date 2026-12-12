@@ -27,7 +27,7 @@ Em **Leitura**, o botão **Conferir sem painel** no topo captura uma prévia de 
 2. Digite `Preço: 12.500 kamas` ou use o texto da prévia. **Testar regex** deve mostrar `12.500`. Toque em **Salvar e usar regex**, depois **Salvar tudo**. A biblioteca usa RE2, sem lookaround nem referências retroativas. Retorna o primeiro grupo da primeira ocorrência ou a ocorrência inteira quando não há grupos.
 3. Em **Treinar**, a captura fica fixa sem o painel. Os campos finais mostram o OCR, a extração e o valor previsto para o banco. Imagens aparecem como recortes. É possível digitar um exemplo na entrada do OCR.
 4. Substitua o valor final por `12500` e toque em **Aplicar correções**. Repita o teste com a mesma entrada. **Leitura** também aplica a correção. Altere o texto para `Preço: 12.900 kamas` e confira que o novo preço permanece intacto.
-5. Para desfazer, reproduza a entrada e toque em **Esquecer correção**. O app guarda o valor corrigido associado ao campo, à regex e ao hash do texto original. O treino não insere itens no catálogo nem altera o modelo de OCR.
+5. Para desfazer, reproduza a entrada e toque em **Esquecer correção**. O app guarda o valor corrigido associado ao campo, à regex e ao hash do texto original. Apenas Registrar grava o item no histórico.
 
 ## Localizar uma área móvel
 
@@ -79,8 +79,15 @@ Instale a primeira versão assinada e salve itens. Publique uma versão superior
 
 ## Listas roláveis e filtros
 
-- Em Áreas, edite Características como Texto OCR → Lista. Desenhe a janela inteira de efeitos. Para Preços, use Texto OCR → Preços e enquadre as duas colunas numéricas com a divisória no centro, sem ícones, cabeçalho ou preço médio. Cada par sai como `649 | 74,000`. Linhas sem os dois valores reconhecidos são ignoradas.
+- Em Áreas, edite Características como Texto OCR → Lista. Desenhe a janela inteira de efeitos. Para preços, use também Texto OCR → Lista e enquadre as duas colunas numéricas com a divisória no centro, sem ícones, cabeçalho ou preço médio. Cada par sai como `649 | 74,000`. Linhas sem os dois valores reconhecidos são ignoradas.
 - Em Leitura, comece no topo e aguarde duas leituras iguais. Role para baixo mantendo duas ou três linhas em comum. A coleta inclui as linhas novas automaticamente e preserva ofertas repetidas. Sem linhas em comum, volte um pouco ou use **+ Manual**. Se todas as linhas forem idênticas, o OCR não distingue rolagem de repetição.
 - As bordas e os nomes de áreas com listas ficam fixos por padrão. Para voltar a seguir uma janela móvel, abra Treinar e toque em **Bordas fixas · permitir busca móvel**.
 - Abra Treinar para revisar a coleta. Ela fica na memória da sobreposição. Ao trocar de item, toque em **Novo item** com o próximo item na tela. Encerrar o serviço descarta os trechos. As definições e correções aplicadas ficam salvas.
 - Em Regex, **Sem filtro** desvincula apenas o campo atual. **Excluir** pede confirmação e apaga a regra e suas correções de todas as áreas.
+
+## Histórico de itens
+
+- **Lista** reconhece as duas colunas numéricas e também as linhas de características. As antigas áreas de preços passam a usar Lista. A coleta tolera espaços diferentes em intervalos como `4a 5` e `4 a 5`. Toque no contador para abrir a coleta em um painel rolável de altura fixa.
+- Em **Treinar**, confira os campos, marque **Permitir registro** na área desejada e toque em **Registrar**. A autorização fica salva por área. Troque de item usando **Novo item** em Leitura para começar outra coleta.
+- O histórico SQLite no aparelho guarda os textos finais com data e hora. Imagens ficam apenas na prévia. A comparação usa os campos da mesma definição, ignora maiúsculas e ordem das linhas de listas e preserva a quantidade de ofertas iguais. Valores ou quantidades diferentes geram novos registros.
+- Abra **Treinar → Consultar registros** para pesquisar por nome, característica ou preço. A consulta inclui áreas apagadas e mostra cinco resultados por página.

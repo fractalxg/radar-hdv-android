@@ -767,9 +767,90 @@ class FloatingOverlayService : Service() {
         return moved
     }
 
+    private fun LinearLayout.historyPanel() {
+        val history = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val search = history.input("Buscar por item, preço ou característica")
+        val resultsView = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        var request = 0
+        fun load(query: String, offset: Int) {
+            val token = ++request
+            scope.launch {
+                val rows = try {
+                    withContext(Dispatchers.IO) {
+                        RecordStore(applicationContext).use { it.search(query,offset) }
+                    }
+                } catch (error: android.database.SQLException) {
+                    notice("Não foi possível consultar os registros.")
+                    return@launch
+                }
+                if (token != request) return@launch
+                resultsView.removeAllViews()
+                resultsView.row().apply {
+                    if (offset > 0) action("Anterior") { load(query,offset-5) }
+                    if (rows.size > 5) action("Próxima") { load(query,offset+5) }
+                }
+                if (rows.isEmpty()) resultsView.caption("Nenhum registro encontrado.")
+                rows.take(5).forEach { resultsView.caption(it,mint) }
+            }
+        }
+        history.action("Buscar") {
+            dismissKeyboard()
+            load(search.text.toString(),0)
+        }
+        history.addView(resultsView,-1,-2)
+        action("Consultar registros  ▾") {
+            if (history.visibility == View.VISIBLE) history.visibility = View.GONE
+            else {
+                history.visibility = View.VISIBLE
+                load(search.text.toString(),0)
+            }
+        }
+        addView(history,-1,-2)
+    }
+
+    private fun LinearLayout.recordControls(root: Area) {
+        val fields = root.namedOutputs().filter { it.second.text }
+        if (fields.isEmpty()) return
+        val key = "register_${root.id}"
+        val permission = CheckBox(context).apply {
+            setTextColor(mint)
+            text = "Permitir registro · " + root.name
+            isChecked = options.getBoolean(key,false)
+        }
+        addView(permission,-1,-2)
+        val save = action("Registrar " + root.name,true) {
+            if (!permission.isChecked) return@action
+            val data = fields.map { (path,field) ->
+                val value = samples[field.id]?.output?.text?.toString().orEmpty().trim()
+                if (value.isBlank()) return@action notice("Confira o campo " + path.ifBlank { root.name })
+                RecordedField(field.id,path.ifBlank { root.name },value,field.listMode != null)
+            }
+            dismissKeyboard()
+            scope.launch {
+                try {
+                    val inserted = withContext(Dispatchers.IO) {
+                        RecordStore(applicationContext).use { it.save(root,data) }
+                    }
+                    notice(if (inserted) "Registro salvo no aparelho." else "Esses valores já estão registrados.")
+                } catch (error: android.database.SQLException) {
+                    notice("Falha ao gravar o registro.")
+                }
+            }
+        }
+        save.visibility = if (permission.isChecked) View.VISIBLE else View.GONE
+        permission.setOnCheckedChangeListener { _,on ->
+            options.edit().putBoolean(key,on).apply()
+            save.visibility = if (on) View.VISIBLE else View.GONE
+        }
+    }
+
     private fun LinearLayout.trainingPage() {
+        historyPanel()
         caption("Prévia do banco",mint,17)
-        caption("A captura fica fixa. Edite o OCR para simular uma entrada ou o valor final para corrigir. O teste não grava itens.")
+        caption("A captura fica fixa. Edite o OCR para simular uma entrada ou o valor final para corrigir. Registrar salva os valores finais de texto no aparelho. Confira as listas antes de salvar.")
         val compatible = areas.filter { it.matches(screen.x,screen.y) }
         if (compatible.isEmpty()) {
             caption("Salve uma área nesta orientação para começar.",peach)
@@ -795,6 +876,7 @@ class FloatingOverlayService : Service() {
                     }
                 }
             }
+            recordControls(root)
         }
         if (samples.isNotEmpty()) {
             caption("As correções valem para este campo, regex e texto exato.")
@@ -836,12 +918,9 @@ class FloatingOverlayService : Service() {
             row().apply {
                 action("Simples",a.listMode == null) { change(a.copy(listMode = null)) }
                 action("Lista",a.listMode == ListMode.ROWS) { change(a.copy(listMode = ListMode.ROWS)) }
-                action("Preços",a.listMode == ListMode.PRICES) { change(a.copy(listMode = ListMode.PRICES)) }
             }
             if (a.listMode != null) {
-                caption(if (a.listMode == ListMode.PRICES)
-                    "Enquadre as duas colunas numéricas com a divisória no centro. Exclua ícones, cabeçalho e média."
-                    else "Enquadre toda a parte visível da lista. Adicione trechos em Leitura.")
+                caption("Enquadre a lista visível. Para preços, centralize a divisória entre os valores e exclua ícones e média.")
                 caption("A regex é aplicada linha por linha.",mint)
             }
             rulePicker(a)
@@ -969,20 +1048,33 @@ class FloatingOverlayService : Service() {
         if (!reading && area.text && area.listMode == null) enableSelection(result)
         if (reading && area.text && area.listMode != null) {
             val list = collections.getOrPut(area.id) { ScrollList() }
-            caption("Coleta automática · Role para baixo e pare por duas leituras. Mantenha linhas em comum. Limpe ao trocar de item.")
+            val details = ScrollView(context).apply {
+                visibility = View.GONE
+                setOnTouchListener { view, event ->
+                    view.parent.requestDisallowInterceptTouchEvent(event.actionMasked != MotionEvent.ACTION_UP &&
+                        event.actionMasked != MotionEvent.ACTION_CANCEL)
+                    false
+                }
+            }
+            val header = action("Coleta automática") {
+                details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
             val warning = caption("",peach).apply { visibility = View.GONE }
-            val total = caption("",mint)
+            val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            details.addView(content)
+            addView(details,-1,dp(152))
+            val total = content.caption("",mint)
             fun update() {
-                val value = trainingStore.evaluate(area,list.raw).finalValue ?: "Sem correspondência"
-                total.text = if (list.size == 0) "Nenhum trecho adicionado"
-                    else "Coleta · ${list.size} linhas\n$value"
+                header.text = "Coleta automática · ${list.size} linhas  ▾"
+                total.text = if (list.size == 0) "Aguardando duas leituras iguais…"
+                    else trainingStore.evaluate(area,list.raw).finalValue ?: "Sem correspondência"
             }
             result.onPage = { page ->
                 if (list.observe(page)) update()
                 warning.visibility = if (list.gap) View.VISIBLE else View.GONE
                 if (list.gap) warning.text = "Sem linhas em comum. Volte um pouco ou inclua o trecho manualmente."
             }
-            row().apply {
+            content.row().apply {
                 action("+ Manual") {
                     val page = result.page
                     if (page.isEmpty()) notice("Aguarde a leitura de linhas completas.")
@@ -1187,7 +1279,7 @@ class FloatingOverlayService : Service() {
                         if (current != revision || selecting) break
                         val mode = area.listMode
                         val raw = if (mode != null && recognized != null && (training || reading)) {
-                            result.page = recognized.rows(mode,crop.width,crop.height)
+                            result.page = recognized.rows(crop.width,crop.height)
                             if (!single) result.onPage?.invoke(result.page)
                             result.page.joinToString("\n")
                         } else recognized?.text.orEmpty()
