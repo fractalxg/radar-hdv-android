@@ -91,3 +91,9 @@ Instale a primeira versão assinada e salve itens. Publique uma versão superior
 - Em **Treinar**, confira os campos, marque **Permitir registro** na área desejada e toque em **Registrar**. A autorização fica salva por área. Troque de item usando **Novo item** em Leitura para começar outra coleta.
 - O histórico SQLite no aparelho guarda os textos finais com data e hora. Imagens ficam apenas na prévia. A comparação usa os campos da mesma definição, ignora maiúsculas e ordem das linhas de listas e preserva a quantidade de ofertas iguais. Valores ou quantidades diferentes geram novos registros.
 - Abra **Treinar → Consultar registros** para pesquisar por nome, característica ou preço. A consulta inclui áreas apagadas e mostra cinco resultados por página.
+
+## Área inativa e troca de item
+
+- Leitura mostra **Área inativa** e suspende a coleta da definição se algum campo OCR ficar vazio, a regex não retornar valor ou o painel cobrir o recorte. A coleta anterior fica oculta enquanto a leitura estiver incompleta.
+- Use uma subárea de texto simples chamada **Nome** dentro de Item. Duas leituras completas com um nome novo reiniciam as listas dessa definição. Para outra oferta com o mesmo nome ou definições sem Nome, toque em **Novo item**.
+- Role em qualquer direção mantendo linhas em comum. Treinar reaproveita a lista quando a página visível pertence à coleta e a identidade confere. Confira os valores antes de registrar.
