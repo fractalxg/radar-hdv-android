@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 val Area.canLink get() = text && listMode == ListMode.ROWS && children.isNullOrEmpty()
 
-fun Area.unlinked(id: String) = copy(children = children?.map {
+fun Area.unlinked(id: String) = copy(links=links?.filterNot { it.touches(id) },children = children?.map {
     if (it.id == id || it.linkedTo == id) it.copy(linkedTo=null) else it
 })
 
@@ -22,8 +22,19 @@ fun Area.linkColumns(from: String, to: String): Area {
 // Keep both editable boxes; only the projection used by reading and storage is combined.
 fun Area.outputChildren(): List<Area> {
     val fields = children.orEmpty()
-    val pairs = fields.filter { it.canLink && it.linkedTo != null &&
-        fields.any { left -> left.id == it.linkedTo && left.canLink } }.associateBy { it.linkedTo }
+    val pairs = mutableMapOf<String,Area>()
+    val used = mutableSetOf<String>()
+    val byId = fields.associateBy { it.id }
+    for (link in connections()) {
+        val a = byId.getValue(link.a)
+        val b = byId.getValue(link.b)
+        if (!a.canLink || !b.canLink || a.id in used || b.id in used) continue
+        val (left,right) = if (a.box.x < b.box.x) a to b else b to a
+        if (left.box.x+left.box.w > right.box.x ||
+            maxOf(a.box.y,b.box.y) >= minOf(a.box.y+a.box.h,b.box.y+b.box.h)) continue
+        pairs[left.id] = right
+        used.addAll(listOf(a.id,b.id))
+    }
     return fields.filterNot { it in pairs.values }.map { left ->
         val right = pairs[left.id] ?: return@map left
         val a = left.box

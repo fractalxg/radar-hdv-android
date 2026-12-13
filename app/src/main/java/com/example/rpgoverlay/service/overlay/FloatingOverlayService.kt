@@ -905,7 +905,8 @@ class FloatingOverlayService : Service() {
     }
 
     private fun LinearLayout.recordControls(root: Area) {
-        val fields = root.namedOutputs().filter { it.second.text }
+        val linkedImages = root.linkedImages()
+        val fields = root.namedOutputs().filter { it.second.text || it.second in linkedImages }
         if (fields.isEmpty()) return
         val key = "register_${root.id}"
         val permission = CheckBox(context).apply {
@@ -920,9 +921,16 @@ class FloatingOverlayService : Service() {
             fun bitmap(id: String?) = (results.find { it.area.id == id }?.image?.drawable
                 as? android.graphics.drawable.BitmapDrawable)?.bitmap
             val strip = bitmap(recipe?.id)
-            val icon = if (recipe != null) bitmap(root.outputs().firstOrNull { !it.text }?.id) else null
+            val icon = bitmap(linkedImages.firstOrNull()?.id ?: root.outputs().firstOrNull { !it.text }?.id)
+            val otherIcon = bitmap(linkedImages.getOrNull(1)?.id)
             if (recipe != null && strip == null) return@action notice("Aguarde a captura da lista.")
             val data = fields.map { (path,field) ->
+                if (!field.text) {
+                    val image = bitmap(field.id) ?: return@action notice("Aguarde a imagem de "+field.name)
+                    val hash = image.visualId(Box(0,0,image.width,image.height))
+                    if (hash.isEmpty()) return@action notice("Sem contraste em "+field.name)
+                    return@map RecordedField(field.id,path,hash,false)
+                }
                 val value = samples[field.id]?.output?.text?.toString().orEmpty().trim()
                 if (value.isBlank()) return@action notice("Confira o campo " + path.ifBlank { root.name })
                 if (field.icons != null && value.contains("?"))
@@ -937,7 +945,16 @@ class FloatingOverlayService : Service() {
             scope.launch {
                 try {
                     val inserted = withContext(Dispatchers.IO) {
-                        RecordStore(applicationContext).use { it.save(root,data,icon?.thumbnail(160),strip?.thumbnail(800)) }
+                        val byId = root.children.orEmpty().associateBy { it.id }
+                        val paired = root.outputs().filter { it.listMode == ListMode.PAIRED }
+                            .map { it.children.orEmpty().map { child -> child.id }.toSet() }
+                        val associations = root.connections().mapNotNull { edge ->
+                            val ids = listOf(edge.a,edge.b).sorted()
+                            if (ids.toSet() in paired) null else RecordedField(
+                                "link:"+ids.joinToString("+"),"Ligação",
+                                ids.joinToString(" ↔ ") { byId.getValue(it).name },false)
+                        }
+                        RecordStore(applicationContext).use { it.save(root,data+associations,icon?.thumbnail(160),(strip ?: otherIcon)?.thumbnail(800)) }
                     }
                     notice(if (inserted) "Registro salvo no aparelho." else "Esses valores já estão registrados.")
                 } catch (error: android.database.SQLException) {
@@ -991,8 +1008,8 @@ class FloatingOverlayService : Service() {
             edits.visibility = View.GONE
             edits.action("Desfazer edições") { samples.values.forEach { it.refresh() } }
             edits.action("Aplicar correções") { applySamples() }
-            recordControls(root)
         }
+        recordControls(root)
     }
 
     private fun LinearLayout.form(a: Area) {
@@ -1181,7 +1198,6 @@ class FloatingOverlayService : Service() {
         panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         fun change(next: Area) {
             layer.update(next)
-            layer.connecting = false
             canvasPanel()
         }
         info.input(if (main) "Nome da área" else "Nome do campo",field.name) {
@@ -1203,13 +1219,8 @@ class FloatingOverlayService : Service() {
                 action("Lista",field.listMode != null) { if (field.listMode == null) change(layer.selected.copy(listMode=ListMode.ROWS,icons=null)) }
             }
             val icons = field.icons
-            if (field.canLink || icons != null) {
-                info.action(if (icons == null) "Ligar imagens por posição" else "Desligar imagens",icons != null) {
-                    change(if (icons != null) layer.selected.copy(listMode=ListMode.ROWS,icons=null)
-                        else layer.selected.copy(listMode=ListMode.ICONS,ruleId=null,
-                            icons=IconList(horizontal=field.box.w >= field.box.h)))
-                }
-            }
+            if (field.canLink || icons != null)
+                info.caption("Ícones na própria lista? Arraste de um círculo ao outro do mesmo campo para alternar.",gray,12)
             if (icons != null) {
                 fun configureIcons(next: IconList) = change(layer.selected.copy(icons=next))
                 info.caption("Enquadre a faixa inteira com os textos no topo dos ícones.",gray,12)
@@ -1237,16 +1248,12 @@ class FloatingOverlayService : Service() {
                 }
             }
         }
-        if (!main && field.canLink && root.children.orEmpty().count { it.canLink } >= 2) {
-            info.action(when {
-                layer.linked -> "Desligar listas"
-                layer.connecting -> "Toque na outra lista · cancelar"
-                else -> "Ligar listas"
-            },layer.connecting) {
-                if (layer.linked) layer.unlink() else layer.connecting = !layer.connecting
-                canvasPanel()
-            }
+        if (!main) info.row().apply {
+            action("Copiar campo") { layer.duplicate() }
+            action("Remover") { layer.deleteSelected() }
         }
+        if (!root.children.isNullOrEmpty())
+            info.caption("Arraste um círculo até outro campo para ligar. Repita para desligar.",mint,12)
         info.orderFields(root) { index,delta ->
             layer.update(layer.root.moveOutput(index,delta))
             canvasPanel()
@@ -1261,10 +1268,8 @@ class FloatingOverlayService : Service() {
             label.maxLines = a.icons?.count ?: 5
             results.add(ResultRow(a,image,label))
         }
-        info.caption(if (layer.connecting) "Toque na lista vizinha ou arraste uma linha até ela."
-            else if (main) "Arraste os cantos para ajustar ou a borda superior para mover. Desenhe os campos dentro."
+        info.caption(if (main) "Arraste os cantos para ajustar ou a borda superior para mover. Desenhe os campos dentro."
             else "Toque no espaço livre da moldura para ajustar a área.",gray,12)
-        if (!main) info.action("Remover campo") { layer.deleteSelected() }
         panel.row().apply {
             action("Cancelar") { exit() }
             action("Salvar",true) {

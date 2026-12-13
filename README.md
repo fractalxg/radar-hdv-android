@@ -6,14 +6,16 @@ Leitor flutuante de regiões da tela para Android. A moldura principal agrupa ca
 
 1. Em **Áreas → Criar área**, desenhe a moldura principal incluindo detalhes estáveis. Dê um nome no painel junto ao recorte. Arraste qualquer canto para ajustar a moldura e a borda superior para mover o conjunto. Toque no espaço livre dentro da moldura para selecioná-la novamente. A moldura com campos serve apenas para localização e agrupamento. Arraste o painel pelo cabeçalho se ele cobrir alguma informação.
 2. Desenhe os campos dentro da moldura sem sair do editor. Nomeie cada um e escolha **Texto** ou **Imagem**. Em **Texto**, escolha **Texto simples** ou **Lista**. A prévia é atualizada durante o desenho. Toque em um campo para editá-lo, arraste o centro para mover ou o canto inferior direito para redimensionar.
-3. Para ligar duas listas na vertical, desenhe as duas colunas lado a lado. Na segunda, escolha **Lista → Ligar listas** e toque na primeira ou trace uma linha entre elas. A linha verde indica a ligação. Toque em **Desligar listas** para desfazer. O Radar associa valores alinhados pela altura. O OCR lê cada coluna separadamente. Uma linha sem par é omitida, salvo quando há um valor padrão na coluna vazia.
+3. Arraste um círculo verde de um campo até outro para criar uma ligação. Repita o gesto para desfazer só essa ligação. Texto, imagem e lista podem ter vários vizinhos dentro da mesma moldura. Os nomes ligados aparecem na prévia e no registro. Para repetir um recorte, selecione **Copiar campo**. A cópia mantém tamanho, tipo, filtro e configurações, com nome próprio e sem ligações.
+
+   Quando as duas listas ficam lado a lado, a primeira ligação compatível de cada lista também combina as linhas. O Radar associa valores alinhados pela altura. O OCR lê cada coluna separadamente. Uma linha sem par é omitida, salvo quando há um valor padrão na coluna vazia.
 
    Para Trigo, desenhe **Lotes** sobre os ícones e **Preços** sobre a última coluna. Em **Lotes**, informe `1` em **Valor se faltar nesta coluna ligada**. Assim, o preço `11` sem número no ícone retorna `1 | 11`. Confira a prévia, pois um número perdido pelo OCR também pode acionar o valor padrão.
 
 4. Toque em **Salvar**. O Radar memoriza a moldura sem o painel e abre **Leitura** automaticamente. Listas ligadas com valor padrão mostram somente as ofertas visíveis, sem juntar preços de recursos diferentes.
 5. Para configurar regex, listas de elementos ou campos aninhados adicionais, mantenha **Editar** pressionado em **Áreas**. Use **Usar campo** para voltar ao nível anterior. Em modelos simples, **Voltar ao desenho** reabre a edição visual. Modelos complexos abrem diretamente no editor avançado.
 
-**Exemplo:** em uma área chamada Item, desenhe uma lista para Gemas e outra para Kamas. Uma linha com 614 e 70.000 retorna `614 | 70.000`. Cada lista admite uma ligação. Para associar ícones e mais de duas colunas, use **Tipo → Lista de elementos** no formulário.
+**Exemplo:** em uma área chamada Item, desenhe uma lista para Gemas e outra para Kamas. Uma linha com 614 e 70.000 retorna `614 | 70.000`. As demais ligações associam campos inteiros. Para associar ícones e mais de duas colunas, use **Tipo → Lista de elementos** no formulário.
 
 O registro no histórico é opcional. Recolher a janela pausa o processamento.
 
@@ -26,7 +28,7 @@ Em **Leitura**, abra **Ordem dos campos** e use ↑ ou ↓. As mudanças são sa
 ## Ícones com quantidades
 
 1. Desenhe um campo envolvendo a faixa de ícones inteira, inclusive os lugares vazios. Deixe de fora o título e o texto abaixo da faixa.
-2. Escolha **Texto → Lista → Ligar imagens por posição**. Ajuste a direção e o total de posições iguais. Para a receita da chave, use **Horizontal**, **8 posições** e **Após /**.
+2. Escolha **Texto → Lista** e arraste de um círculo ao outro da própria faixa. Repita para voltar à lista simples. Ajuste a direção e o total de posições iguais. Para a receita da chave, use **Horizontal**, **8 posições** e **Após /**.
 3. A prévia mostra cada ícone junto ao valor. O Radar amplia o topo de cada posição e faz duas leituras, uma com contraste aumentado. Em `19/1`, a quantidade necessária é 1. Quando as leituras válidas discordam ou falta a barra nas duas, confira o `?` em **Resultado**. Use **Texto inteiro** para rótulos livres.
 4. O registro inclui uma assinatura visual aproximada por posição e a miniatura da primeira faixa. A assinatura não identifica o nome do recurso. Um ícone sem contraste e sem rótulo legível pode passar despercebido.
 

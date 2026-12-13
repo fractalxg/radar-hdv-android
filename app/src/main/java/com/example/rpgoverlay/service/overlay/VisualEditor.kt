@@ -15,8 +15,8 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
         private set
     private var selectedId = root.id
     val selected get() = root.children.orEmpty().find { it.id == selectedId } ?: root
-    var connecting = false
-    val linked get() = selected.linkedTo != null || root.children.orEmpty().any { it.linkedTo == selectedId }
+    private var connecting = false
+    private var startPort = PointF()
     private val scale = resources.displayMetrics.density
     private val origin = IntArray(2)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=12*scale }
@@ -39,17 +39,29 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
 
     fun update(field: Area) {
         root = if (field.id == root.id) field else root.withChild(field)
-        if (!field.canLink) root = root.unlinked(field.id)
         invalidate()
     }
 
-    fun unlink() {
-        root = root.unlinked(selectedId)
+    fun duplicate() {
+        val id = UUID.randomUUID().toString()
+        root = root.duplicateField(selected,id)
+        selectedId = id
         invalidate()
+        refresh()
     }
+
+    private fun Area.ports(): List<PointF> {
+        val y = box.y+box.h/2f
+        return listOf(PointF(box.x-7*scale,y),PointF(box.x+box.w+7*scale,y))
+    }
+
+    private fun portAt(x: Int,y: Int) = root.children.orEmpty().flatMap { field ->
+        field.ports().map { field to it }
+    }.minByOrNull { PointF.length(it.second.x-x,it.second.y-y) }
+        ?.takeIf { PointF.length(it.second.x-x,it.second.y-y) <= 13*scale }
 
     fun deleteSelected() {
-        unlink()
+        root = root.unlinked(selectedId)
         root = root.copy(children=root.children.orEmpty().filterNot { it.id == selectedId })
         selectedId = root.id
         connecting = false
@@ -88,17 +100,26 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
         for (field in fields) {
             val active = field.id == selectedId
             drawBox(canvas,field.box,if (active) mint else gold,field.name,active)
-            val partner = fields.find { it.id == field.linkedTo } ?: continue
-            val a = partner.box
-            val b = field.box
-            brush.strokeWidth = 2*scale
-            brush.color = mint
-            val y = (maxOf(a.y,b.y)+minOf(a.y+a.h,b.y+b.h))/2f
-            canvas.drawLine((a.x+a.w).toFloat(),y,b.x.toFloat(),y,brush)
-            canvas.drawCircle((a.x+a.w).toFloat(),y,4*scale,brush)
-            canvas.drawCircle(b.x.toFloat(),y,4*scale,brush)
         }
-        if (connecting && hit != null) canvas.drawLine(x0.toFloat(),y0.toFloat(),x1.toFloat(),y1.toFloat(),brush)
+        brush.strokeWidth = 2*scale
+        brush.color = mint
+        val byId = fields.associateBy { it.id }
+        for (edge in root.connections()) {
+            val a = byId.getValue(edge.a)
+            val b = byId.getValue(edge.b)
+            val (from,to) = a.ports().flatMap { p -> b.ports().map { p to it } }
+                .minBy { (p,q) -> PointF.length(p.x-q.x,p.y-q.y) }
+            canvas.drawLine(from.x,from.y,to.x,to.y,brush)
+        }
+        if (connecting) canvas.drawLine(startPort.x,startPort.y,x1.toFloat(),y1.toFloat(),brush)
+        for (field in fields) for (point in field.ports()) {
+            brush.color = 0xff101d24.toInt()
+            canvas.drawCircle(point.x,point.y,7*scale,brush)
+            brush.color = mint
+            canvas.drawCircle(point.x,point.y,5*scale,brush)
+            brush.color = 0xff101d24.toInt()
+            canvas.drawCircle(point.x,point.y,2*scale,brush)
+        }
         pending?.let { drawBox(canvas,it,mint,"",true) }
     }
 
@@ -109,6 +130,9 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 x0=x; y0=y; x1=x; y1=y
+                val port = portAt(x,y)
+                connecting = port != null
+                if (port != null) startPort = port.second
                 val b = selected.box
                 val main = selectedId == root.id
                 left = main && abs(b.x-x) < 14*scale && x < b.x+b.w/2
@@ -117,7 +141,7 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
                     (top || abs(b.y+b.h-y)<14*scale)
                 shifting = !connecting && !resizing && b.w > 0 && main &&
                     x in b.x..b.x+b.w && abs(y-b.y) <= 10*scale
-                hit = if (resizing || shifting) selected else child
+                hit = port?.first ?: if (resizing || shifting) selected else child
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 x1=x; y1=y
@@ -146,10 +170,23 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
                 if (done) {
                     when {
                         connecting -> {
-                            val other = if (child?.id != selectedId) child else source
-                            val updated = other?.let { root.linkColumns(selectedId,it.id) }
-                            if (updated == null || updated == root) message("Selecione outra lista lado a lado.")
-                            else root = updated
+                            val target = portAt(x,y)?.first ?: child
+                            if (source != null) {
+                                selectedId = source.id
+                                when {
+                                    !moved -> message("Arraste o círculo até outro campo. Repita para desligar.")
+                                    target == null -> Unit
+                                    target.id != source.id -> root = root.toggleLink(source.id,target.id)
+                                    (source.canLink || source.icons != null) &&
+                                        abs(startPort.x-x) >= source.box.w -> {
+                                        val next = if (source.icons == null)
+                                            source.copy(listMode=ListMode.ICONS,ruleId=null,
+                                                icons=IconList(horizontal=source.box.w >= source.box.h))
+                                        else source.copy(listMode=ListMode.ROWS,icons=null)
+                                        update(next)
+                                    }
+                                }
+                            }
                             connecting = false
                         }
                         !moved -> selectedId = child?.id ?: root.id
@@ -159,14 +196,7 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
                                 // Adjusting the frame should not displace already aligned fields.
                                 source.copy(box=next,children=source.children?.map { it.reframe(it.box.inside(next)) })
                             } else source.reframe(next)
-                            val peer = root.children.orEmpty().find { it.id == source.linkedTo || it.linkedTo == source.id }
-                            if (peer == null) update(adjusted)
-                            else {
-                                val detached = root.withChild(adjusted).unlinked(source.id)
-                                val joined = detached.linkColumns(peer.id,source.id)
-                                if (joined == detached) message("Mantenha as listas lado a lado ou desligue a ligação.")
-                                else root = joined
-                            }
+                            update(adjusted)
                             selectedId = source.id
                         }
                         next != null && inside -> {
@@ -182,7 +212,7 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
                 }
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { pending=null; hit=null; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { connecting=false; pending=null; hit=null; invalidate() }
         }
         return true
     }
