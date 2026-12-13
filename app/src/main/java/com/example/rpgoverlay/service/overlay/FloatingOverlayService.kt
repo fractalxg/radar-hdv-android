@@ -78,7 +78,7 @@ class FloatingOverlayService : Service() {
         var page: List<String> = emptyList(), var cached: CachedRead? = null,
         var onPage: ((List<String>) -> Unit)? = null, var refresh: (() -> Unit)? = null)
     private data class ReadGroup(val root: Area, val status: TextView, val content: LinearLayout,
-                                 val rows: List<ResultRow>)
+                                 val rows: List<ResultRow>, val optional: Set<String>)
     private val readGroups = mutableMapOf<String,ReadGroup>()
     private val sessions = mutableMapOf<String,ItemSession>()
     private val collections = mutableMapOf<String, ScrollList>()
@@ -416,6 +416,23 @@ class FloatingOverlayService : Service() {
                                 save(areas.map { if (it.id == a.id) next else it })
                                 render(true)
                             }
+                            val key = "optional_"+a.id
+                            val optional = options.getStringSet(key,emptySet()).orEmpty()
+                            val menu = body.fold("Fora de vista","presence:"+a.id)
+                            menu.caption("A área some se faltar algum campo marcado. Desmarque os opcionais.",gray,12)
+                            for ((path,field) in fields) {
+                                val check = CheckBox(this).apply {
+                                    text = path.ifBlank { a.name }
+                                    setTextColor(Color.WHITE)
+                                    isChecked = field.id !in optional
+                                    setOnCheckedChangeListener { _,required ->
+                                        val next = if (required) optional-field.id else optional+field.id
+                                        options.edit().putStringSet(key,next).apply()
+                                        render(true)
+                                    }
+                                }
+                                menu.addView(check,-1,-2)
+                            }
                             val status = body.caption("Aguardando leitura…",peach)
                             val content = LinearLayout(this).apply {
                                 orientation = LinearLayout.VERTICAL
@@ -424,11 +441,13 @@ class FloatingOverlayService : Service() {
                             body.addView(content,-1,-2)
                             val start = results.size
                             fields.forEach { (path,field) ->
-                                if (field.id != a.id) content.caption(path +
+                                val section = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                                content.addView(section,-1,-2)
+                                if (field.id != a.id) section.caption(path +
                                     if (field.text) "  ·  Texto" else "  ·  Imagem",gray)
-                                content.preview(field)
+                                section.preview(field)
                             }
-                            readGroups[a.id] = ReadGroup(a,status,content,results.drop(start))
+                            readGroups[a.id] = ReadGroup(a,status,content,results.drop(start),optional)
                             body.row().apply {
                                 action("Editar campos") { edit(a) }
                             }
@@ -788,6 +807,7 @@ class FloatingOverlayService : Service() {
         if (targets.isEmpty()) return emptyMap()
         val saved = targets.associate { it.id to references[it.id] }
         val previous = positions.toMap()
+        val partial = readGroups.filterValues { it.optional.isNotEmpty() }.keys
         val now = SystemClock.elapsedRealtime()
         val verify = lastSearch.filterValues { now-it < 2000 }.keys
         val searched = mutableSetOf<String>()
@@ -807,6 +827,8 @@ class FloatingOverlayService : Service() {
                 a.id to when {
                     a.id == learn -> Location(b)
                     ref == null || ref.width != b.w || ref.height != b.h -> Location(null)
+                    a.id in partial && excluded != null && finder.visiblePartMatches(ref,old ?: b,excluded) ->
+                        Location(old ?: b)
                     old != null && a.id in verify && finder.stillAt(ref,old,excluded) -> Location(old)
                     else -> {
                         searched.add(a.id)
@@ -1203,6 +1225,16 @@ class FloatingOverlayService : Service() {
         info.input(if (main) "Nome da área" else "Nome do campo",field.name) {
             layer.update(layer.selected.copy(name=it))
         }
+        val hidden = layer.hiddenFields
+        if (hidden.isNotEmpty()) {
+            info.fold("Campos ocultos · ${hidden.size}").apply {
+                hidden.forEach { item ->
+                    val number = root.children.orEmpty().indexOf(item)+1
+                    action("Mostrar · "+item.name.ifBlank { "Campo $number" }) { layer.restore(item.id) }
+                }
+                if (hidden.size > 1) action("Mostrar todos") { layer.restore() }
+            }
+        }
         val container = main && root.children.isNullOrEmpty() && areas.none { it.id == root.id }
         if (!main && field.children.isNullOrEmpty()) {
             info.row().apply {
@@ -1249,6 +1281,7 @@ class FloatingOverlayService : Service() {
             }
         }
         if (!main) info.row().apply {
+            action("Ocultar") { layer.hideSelected() }
             action("Copiar campo") { layer.duplicate() }
             action("Remover") { layer.deleteSelected() }
         }
@@ -1505,31 +1538,35 @@ class FloatingOverlayService : Service() {
     private fun finishReading(values: Map<String,String>, pages: Map<String,List<String>>,
                               show: Map<String,() -> Unit>, single: Boolean, blocked: Set<String>) {
         for ((id,group) in readGroups) {
-            val fields = group.root.outputs()
-            val texts = fields.filter { it.text }
+            val presence = group.root.presence(values,show.keys,group.optional)
             val identity = group.root.identityField()
             val name = if (identity == null) id else values[identity.id].orEmpty()
-            val complete = texts.all { !values[it.id].isNullOrBlank() } && fields.all { it.id in show }
+            val complete = presence.missing.isEmpty() && presence.visible.isNotEmpty()
             val session = sessions.getOrPut(id) { ItemSession() }
             val state = session.accept(name,complete)
-            val active = state == FrameState.SAME || state == FrameState.NEW
+            // Keep other fields visible without merging pages of unidentified items.
+            val active = complete && state != FrameState.CHECKING
             group.content.visibility = if (active) View.VISIBLE else View.GONE
             group.status.visibility = if (active) View.GONE else View.VISIBLE
             if (!active) group.status.text = when {
                 positions[id]?.ambiguous == true -> "Duas regiões parecidas · inclua um detalhe único"
-                positions[id] != null && positions[id]?.box == null -> "Fora de vista · deixe a moldura livre"
-                fields.any { it.id in blocked } -> "Área inativa · afaste o painel."
+                positions[id] != null && positions[id]?.box == null -> "Moldura não localizada · deixe as bordas livres"
+                presence.missing.isNotEmpty() -> "Fora de vista · " + presence.missing.joinToString(", ") {
+                    it.name + if (it.id in blocked) " (coberto)" else ""
+                }
                 state == FrameState.CHECKING -> "Conferindo novo item…"
                 else -> "Área inativa · aguardando leitura completa"
             }
-            for (row in group.rows) {
+            for ((index,row) in group.rows.withIndex()) {
                 val key = row.area.id
-                if (state == FrameState.NEW) {
+                val visible = active && key in presence.visible
+                group.content.getChildAt(index).visibility = if (visible) View.VISIBLE else View.GONE
+                if (state == FrameState.NEW || (active && name.isBlank() && (collections[key]?.size ?: 0) > 0)) {
                     collections[key]?.clear()
                     row.refresh?.invoke()
                 }
-                if (active) show[key]?.invoke()
-                row.page = if (active) pages[key].orEmpty() else emptyList()
+                if (visible) show[key]?.invoke()
+                row.page = if (visible && name.isNotBlank()) pages[key].orEmpty() else emptyList()
                 if (!single || !active) row.onPage?.invoke(row.page)
             }
         }
@@ -1698,6 +1735,7 @@ class FloatingOverlayService : Service() {
                             continue
                         }
                         result.cached = null
+                        if (reading && !area.text && crop.visualId(Box(0,0,crop.width,crop.height)).isBlank()) continue
                         if (area.text) requests++
                         val lots = area.text && area.listMode == ListMode.LOTS
                         val recipe = if (area.text && area.listMode == ListMode.RECIPE)

@@ -56,4 +56,16 @@ class MovingPanelTest {
         pixels.fill(0x282828)
         assertNull(finder.find(ref).box)
     }
+
+    @Test fun optionalFieldCoveredButFrameStillVerified() {
+        paint(original,0xff0000)
+        val ref = requireNotNull(finder.learnArea(root))
+        val cover = original.copy(w=12)
+        for (x in cover.x until cover.x+cover.w) for (y in cover.y until cover.y+cover.h)
+            pixels[y*480+x] = 0
+        assertTrue(finder.visiblePartMatches(ref,original,cover))
+        assertFalse(finder.visiblePartMatches(ref,original,original))
+        pixels.fill(0)
+        assertFalse(finder.visiblePartMatches(ref,original,cover))
+    }
 }

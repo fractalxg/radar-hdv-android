@@ -19,6 +19,10 @@ Leitor flutuante de regiões da tela para Android. A moldura principal agrupa ca
 
 O registro no histórico é opcional. Recolher a janela pausa o processamento.
 
+## Campos sobrepostos
+
+Selecione o campo e toque em **Ocultar**. Desenhe sobre ele sem mover o recorte anterior. Em **Campos ocultos**, toque em **Mostrar** no campo desejado para trazê-lo para frente, ou em **Mostrar todos**. Ocultar afeta apenas o desenho e os toques durante essa edição. A prévia, o reconhecimento, as ligações e os registros continuam usando todos os campos. Ao reabrir o editor, todos ficam visíveis.
+
 ## Janela e bordas
 
 Na aba **⚙**, ajuste largura, altura e transparência em tempo real. As preferências ficam salvas. Use **Mostrar todas** ou marque os nomes individualmente para ver as bordas das áreas salvas na orientação atual. Ocultar a borda mantém a leitura ativa.
@@ -104,7 +108,9 @@ Instale a primeira versão assinada e salve itens. Publique uma versão superior
 
 ## Área inativa e troca de item
 
-- Leitura mostra **Área inativa** e suspende a coleta da definição se algum campo OCR ficar vazio, a regex não retornar valor ou o painel cobrir o recorte. A coleta anterior fica oculta enquanto a leitura estiver incompleta.
+- Em **Leitura → Fora de vista**, deixe marcados apenas os campos que precisam aparecer. Por padrão todos são obrigatórios. Uma lista ligada por altura conta como um resultado. A escolha fica salva por área no aparelho.
+- Um texto vazio, uma regex sem resultado ou uma imagem sem contraste oculta apenas o campo opcional. Um campo obrigatório sem leitura suspende a área e aparece pelo nome no aviso. Sem campos marcados, qualquer resultado válido basta. Quando o nome do item está ausente, a coleta de novas páginas fica suspensa para não misturar itens.
+- A localização da moldura continua independente dessa escolha. Se ela não for encontrada com segurança, o Radar indica **Moldura não localizada**.
 - Use uma subárea de texto simples chamada **Nome** dentro de Item. Duas leituras completas com um nome novo reiniciam as listas dessa definição. Para outra oferta com o mesmo nome ou definições sem Nome, toque em **Novo item**.
 - Role em qualquer direção mantendo linhas em comum. Resultado reaproveita a lista quando a página visível pertence à coleta e a identidade confere. Confira os valores antes de registrar.
 

@@ -15,6 +15,25 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
         private set
     private var selectedId = root.id
     val selected get() = root.children.orEmpty().find { it.id == selectedId } ?: root
+    private val layers = CanvasLayers()
+    val hiddenFields get() = layers.hiddenFields(root)
+    private val visibleFields get() = layers.visibleFields(root,selectedId)
+
+    fun hideSelected() {
+        if (selectedId == root.id) return
+        layers.hide(selectedId)
+        selectedId = root.id
+        invalidate()
+        refresh()
+    }
+
+    fun restore(id: String? = null) {
+        if (id == null) layers.showAll() else layers.show(id)
+        selectedId = id ?: root.id
+        invalidate()
+        refresh()
+    }
+
     private var connecting = false
     private var startPort = PointF()
     private val scale = resources.displayMetrics.density
@@ -55,7 +74,7 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
         return listOf(PointF(box.x-7*scale,y),PointF(box.x+box.w+7*scale,y))
     }
 
-    private fun portAt(x: Int,y: Int) = root.children.orEmpty().flatMap { field ->
+    private fun portAt(x: Int,y: Int) = visibleFields.asReversed().flatMap { field ->
         field.ports().map { field to it }
     }.minByOrNull { PointF.length(it.second.x-x,it.second.y-y) }
         ?.takeIf { PointF.length(it.second.x-x,it.second.y-y) <= 13*scale }
@@ -89,7 +108,7 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(origin)
         canvas.translate(-origin[0].toFloat(),-origin[1].toFloat())
-        val fields = root.children.orEmpty()
+        val fields = visibleFields
         drawBox(canvas,root.box,mint,root.name,selectedId == root.id)
         if (selectedId == root.id && root.box.w > 0) {
             brush.color = mint
@@ -104,7 +123,7 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
         brush.strokeWidth = 2*scale
         brush.color = mint
         val byId = fields.associateBy { it.id }
-        for (edge in root.connections()) {
+        for (edge in layers.visibleLinks(root)) {
             val a = byId.getValue(edge.a)
             val b = byId.getValue(edge.b)
             val (from,to) = a.ports().flatMap { p -> b.ports().map { p to it } }
@@ -126,7 +145,7 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val x = event.rawX.toInt()
         val y = event.rawY.toInt()
-        val child = root.children.orEmpty().lastOrNull { it.box.containsPoint(x,y) }
+        val child = visibleFields.lastOrNull { it.box.containsPoint(x,y) }
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 x0=x; y0=y; x1=x; y1=y

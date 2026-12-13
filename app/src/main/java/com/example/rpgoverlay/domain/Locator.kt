@@ -82,6 +82,21 @@ class Locator(private val pixels: IntArray, private val width: Int, private val 
         return false
     }
 
+    // A panel covering an optional field can hide a small part of a known
+    // frame. Verify only unobscured samples, never guess a new location.
+    fun visiblePartMatches(ref: VisualReference, box: Box, cover: Box): Boolean {
+        if (box.w != ref.width || box.h != ref.height) return false
+        val keep = ref.offsets.indices.filter { i ->
+            val offset = ref.offsets[i]
+            box.x+offset%box.w !in cover.x until cover.x+cover.w ||
+                box.y+offset/box.w !in cover.y until cover.y+cover.h
+        }
+        if (keep.size == ref.offsets.size || keep.size < maxOf(24,ref.offsets.size*2/3)) return false
+        val partial = ref.copy(offsets=keep.map { ref.offsets[it] }.toIntArray(),
+            colors=keep.map { ref.colors[it] }.toIntArray())
+        return stillAt(partial,box,null)
+    }
+
     fun stillAt(ref: VisualReference, box: Box, excluded: Box?): Boolean {
         if (box.w != ref.width || box.h != ref.height || box.x < 0 || box.y < 0 ||
             box.x+box.w > width || box.y+box.h > height) return false
