@@ -16,7 +16,7 @@ fun Area.configure(next: ElementGrid): Area {
     val target = next.cell(box,0)
     val resized = if (children.isNullOrEmpty()) children else
         copy(box=first).reframe(target).children
-    return copy(grid=next,children=resized,text=true,listMode=ListMode.ELEMENTS,ruleId=null)
+    return copy(grid=next,icons=null,children=resized,text=true,listMode=ListMode.ELEMENTS,ruleId=null)
 }
 
 fun Area.elementError(): String? {

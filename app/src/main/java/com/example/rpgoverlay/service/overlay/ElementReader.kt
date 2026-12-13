@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Coarse visual signature for the selected crop, not a resource name.
-private fun Bitmap.visualId(box: Box): String {
+internal fun Bitmap.visualId(box: Box): String {
     var low = 255
     var high = 0
     val colors = mutableListOf<Int>()

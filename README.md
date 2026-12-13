@@ -21,7 +21,14 @@ O registro no histórico é opcional. Recolher a janela pausa o processamento.
 
 Na aba **⚙**, ajuste largura, altura e transparência em tempo real. As preferências ficam salvas. Use **Mostrar todas** ou marque os nomes individualmente para ver as bordas das áreas salvas na orientação atual. Ocultar a borda mantém a leitura ativa.
 
-Em **Leitura**, o botão **Conferir sem painel** no topo captura uma prévia de todos os campos sem a janela nem as bordas. Toque em **Prévia fixa · Voltar ao vivo** para retomar.
+Em **Leitura**, abra **Ordem dos campos** e use ↑ ou ↓. As mudanças são salvas na hora. Em **Editar campos**, use o mesmo controle e toque em **Salvar** para voltar à leitura. Duas colunas ligadas mudam de posição juntas.
+
+## Ícones com quantidades
+
+1. Desenhe um campo envolvendo a faixa de ícones inteira, inclusive os lugares vazios. Deixe de fora o título e o texto abaixo da faixa.
+2. Escolha **Texto → Lista → Ligar imagens por posição**. Ajuste a direção e o total de posições iguais. Para a receita da chave, use **Horizontal**, **8 posições** e **Após /**.
+3. A prévia mostra cada ícone junto ao valor. O Radar amplia o topo de cada posição e faz duas leituras, uma com contraste aumentado. Em `19/1`, a quantidade necessária é 1. Quando as leituras válidas discordam ou falta a barra nas duas, confira o `?` em **Resultado**. Use **Texto inteiro** para rótulos livres.
+4. O registro inclui uma assinatura visual aproximada por posição e a miniatura da primeira faixa. A assinatura não identifica o nome do recurso. Um ícone sem contraste e sem rótulo legível pode passar despercebido.
 
 ## Regex e treino
 
@@ -119,5 +126,5 @@ As áreas antigas com leitura de lotes ou ingredientes continuam funcionando. Pa
 
 ## Atalhos para usar na loja
 
-- Use **Ativar Radar** para iniciar a captura. Em **Leitura**, selecione uma área na faixa de nomes para executar o OCR apenas nela ou volte a **Todas**. O atalho **Resultado** dessa área abre os campos correspondentes.
+- Use **Ativar Radar** para iniciar a captura. Em **Leitura**, selecione uma área na faixa de nomes para executar o OCR apenas nela ou volte a **Todas**. A aba **Resultado** permite revisar a área selecionada.
 - Abra **Histórico** sem iniciar a captura. Pesquise por nome, preço ou área. Use **Atualizar** após um novo registro. O **Catálogo** anterior continua disponível separadamente.

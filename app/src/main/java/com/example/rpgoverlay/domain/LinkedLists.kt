@@ -84,7 +84,7 @@ fun Recognition.pairedRows(pair: Area, extract: (Area,String) -> String?): List<
 }
 
 fun Area.supportsCanvas() = (listOf(this)+children.orEmpty()).all {
-    it.grid == null && (it.listMode == null || it.listMode == ListMode.ROWS) &&
+    it.grid == null && (it.listMode == null || it.listMode == ListMode.ROWS || it.listMode == ListMode.ICONS) &&
         (it.id == id || it.children.isNullOrEmpty())
 }
 

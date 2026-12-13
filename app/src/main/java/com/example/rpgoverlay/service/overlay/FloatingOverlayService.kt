@@ -67,7 +67,6 @@ class FloatingOverlayService : Service() {
         render()
     }
     private var mini = false
-    private var paused = false
     private var deleting: String? = null
     private var revision = 0
     private var interval = 350L
@@ -208,7 +207,6 @@ class FloatingOverlayService : Service() {
     private val options by lazy { getSharedPreferences("radar_window",MODE_PRIVATE) }
     private lateinit var outlines: GuideLayer
     private val configuring get() = tab == Tab.SETTINGS
-    private var snapshotButton: TextView? = null
 
     private fun visibilityList(): List<Guide> = areas.flatMap { area ->
         if (!area.matches(screen.x,screen.y)) emptyList()
@@ -338,7 +336,6 @@ class FloatingOverlayService : Service() {
         readGroups.clear()
         samples.clear()
         presence.clear()
-        snapshotButton = null
         updateGuides()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(panel.windowToken,0)
         params.flags = params.flags or LayoutParams.FLAG_NOT_FOCUSABLE
@@ -371,11 +368,6 @@ class FloatingOverlayService : Service() {
                 textSize = 20f
                 contentDescription = "Configurações da janela"
                 layoutParams = LinearLayout.LayoutParams(dp(42),dp(42))
-            }
-            if (reading && areas.isNotEmpty()) {
-                val controls = panel.row()
-                controls.action(if (paused) "Retomar" else "Pausar") { paused = !paused; render() }
-                if (!paused) controls.snapshotAction()
             }
             val scroll = ScrollView(this).apply { tag = "body" }
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -419,6 +411,11 @@ class FloatingOverlayService : Service() {
                         body.caption(a.name, mint, 17)
                         if (a.matches(screen.x,screen.y)) {
                             val fields = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y).namedOutputs()
+                            body.orderFields(a) { index,delta ->
+                                val next = a.moveOutput(index,delta)
+                                save(areas.map { if (it.id == a.id) next else it })
+                                render(true)
+                            }
                             val status = body.caption("Aguardando leitura…",peach)
                             val content = LinearLayout(this).apply {
                                 orientation = LinearLayout.VERTICAL
@@ -434,7 +431,6 @@ class FloatingOverlayService : Service() {
                             readGroups[a.id] = ReadGroup(a,status,content,results.drop(start))
                             body.row().apply {
                                 action("Editar campos") { edit(a) }
-                                action("Resultado") { show(Tab.TRAIN,a.id) }
                             }
                         } else body.caption("Gire a tela para a orientação original.",peach)
                     }
@@ -546,10 +542,23 @@ class FloatingOverlayService : Service() {
         }
         if (areas.any { it.id != root.id && it.name.equals(key,true) })
             return notice("Escolha outro nome para a definição.")
-        save(areas.filter { it.id != root.id } + root.copy(name = key))
+        val edited = root.copy(name=key)
+        save(if (areas.any { it.id == root.id }) areas.map { if (it.id == root.id) edited else it }
+            else areas + edited)
+        precisionField = null
+        // The normal panel can be wider than the editor. Keep the saved area clear.
+        val box = root.bounds(screen.x,screen.y)
+        val gap = dp(6)
+        val w = panelWidth()
+        val h = panelHeight()
+        when {
+            box.x+box.w+gap+w <= screen.x -> params.x = box.x+box.w+gap
+            w+gap <= box.x -> params.x = box.x-w-gap
+            h+gap <= box.y -> params.y = box.y-h-gap
+            box.y+box.h+gap+h+dp(36) <= screen.y -> params.y = box.y+box.h+gap
+        }
         ancestors.clear()
         draft = null
-        paused = false
         focusArea = root.id
         openTraining = root.id
         learningId = root.id
@@ -621,6 +630,19 @@ class FloatingOverlayService : Service() {
         return inner
     }
 
+    private fun LinearLayout.orderFields(root: Area, applyOrder: (Int, Int) -> Unit) {
+        val fields = root.outputChildren()
+        if (fields.size < 2 || root.grid != null) return
+        val menu = fold("Ordem dos campos","order:"+root.id)
+        fields.forEachIndexed { i, field ->
+            menu.row().apply {
+                caption(field.name,mint).layoutParams = LinearLayout.LayoutParams(0,-2,3f)
+                if (i > 0) action("↑") { applyOrder(i,-1) }
+                if (i < fields.lastIndex) action("↓") { applyOrder(i,1) }
+            }
+        }
+    }
+
     private fun LinearLayout.rulePicker(area: Area) {
         val selected = trainingStore.rules.find { it.id == area.ruleId }
         val menu = LinearLayout(context).apply {
@@ -665,7 +687,7 @@ class FloatingOverlayService : Service() {
             val example = input("Texto para testar",multiline = true)
             if (area.box.w > 0) action("Usar texto da prévia") {
                 val captured = results.find { it.area.id == area.id }?.recognition?.text
-                if (captured.isNullOrBlank()) notice("Aguarde o OCR ou use Conferir sem painel.")
+                if (captured.isNullOrBlank()) notice("Afaste o painel do campo e aguarde o OCR.")
                 else example.setText(captured)
             }
             val hint = caption("")
@@ -894,7 +916,7 @@ class FloatingOverlayService : Service() {
         if (permission.isChecked) fold("Permissões de registro").addView(permission,-1,-2) else addView(permission,-1,-2)
         val save = action("Registrar " + root.name,true) {
             if (!permission.isChecked) return@action
-            val recipe = fields.firstOrNull { it.second.listMode == ListMode.RECIPE || it.second.grid != null }?.second
+            val recipe = fields.firstOrNull { it.second.listMode == ListMode.RECIPE || it.second.icons != null || it.second.grid != null }?.second
             fun bitmap(id: String?) = (results.find { it.area.id == id }?.image?.drawable
                 as? android.graphics.drawable.BitmapDrawable)?.bitmap
             val strip = bitmap(recipe?.id)
@@ -903,6 +925,8 @@ class FloatingOverlayService : Service() {
             val data = fields.map { (path,field) ->
                 val value = samples[field.id]?.output?.text?.toString().orEmpty().trim()
                 if (value.isBlank()) return@action notice("Confira o campo " + path.ifBlank { root.name })
+                if (field.icons != null && value.contains("?"))
+                    return@action notice("Revise os ícones e valores com ? antes de registrar.")
                 if (field.grid != null && value.contains("= ?"))
                     return@action notice("Confira os campos com ? antes de registrar.")
                 if (field.listMode == ListMode.RECIPE && !validRecipe(value))
@@ -955,7 +979,7 @@ class FloatingOverlayService : Service() {
         for ((path,area) in fields) {
             caption(path.ifBlank { root.name },mint,15)
             val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-            val details = if (area.text) fold("Ver recorte e OCR") else this
+            val details = if (area.text && area.icons == null) fold("Ver recorte e OCR") else this
             details.addView(image,-1,dp(if (area.text) 58 else 92))
             val status = details.caption("Aguardando captura…")
             results.add(ResultRow(area,image,status))
@@ -999,13 +1023,13 @@ class FloatingOverlayService : Service() {
             fold("Tipo · " + label).apply {
                 row().apply {
                     action("Texto OCR",a.text && a.listMode == null) {
-                        change(a.copy(text=true,grid=null,listMode=null))
+                        change(a.copy(text=true,grid=null,icons=null,listMode=null))
                     }
-                    action("Imagem",!a.text) { change(a.copy(text=false,grid=null,listMode=null)) }
+                    action("Imagem",!a.text) { change(a.copy(text=false,grid=null,icons=null,listMode=null)) }
                 }
                 if (!inElement) row().apply {
                     if (a.text && grid == null) action("Lista",a.listMode == ListMode.ROWS) {
-                        change(a.copy(text=true,grid=null,listMode=ListMode.ROWS))
+                        change(a.copy(text=true,grid=null,icons=null,listMode=ListMode.ROWS))
                     }
                     action("Lista de elementos",grid != null) { change(a.configure(grid ?: ElementGrid())) }
                 }
@@ -1171,12 +1195,37 @@ class FloatingOverlayService : Service() {
                     change(layer.selected.copy(text=true,listMode=null))
                 }
                 action("Imagem",!field.text) {
-                    change(layer.selected.copy(text=false,listMode=null,ruleId=null))
+                    change(layer.selected.copy(text=false,listMode=null,ruleId=null,icons=null))
                 }
             }
             if (field.text) info.row().apply {
-                action("Texto simples",!field.canLink) { change(layer.selected.copy(listMode=null)) }
-                action("Lista",field.canLink) { change(layer.selected.copy(listMode=ListMode.ROWS)) }
+                action("Texto simples",field.listMode == null) { change(layer.selected.copy(listMode=null,icons=null)) }
+                action("Lista",field.listMode != null) { if (field.listMode == null) change(layer.selected.copy(listMode=ListMode.ROWS,icons=null)) }
+            }
+            val icons = field.icons
+            if (field.canLink || icons != null) {
+                info.action(if (icons == null) "Ligar imagens por posição" else "Desligar imagens",icons != null) {
+                    change(if (icons != null) layer.selected.copy(listMode=ListMode.ROWS,icons=null)
+                        else layer.selected.copy(listMode=ListMode.ICONS,ruleId=null,
+                            icons=IconList(horizontal=field.box.w >= field.box.h)))
+                }
+            }
+            if (icons != null) {
+                fun configureIcons(next: IconList) = change(layer.selected.copy(icons=next))
+                info.caption("Enquadre a faixa inteira com os textos no topo dos ícones.",gray,12)
+                info.row().apply {
+                    action("−") { configureIcons(icons.copy(count=maxOf(1,icons.count-1))) }
+                    caption("${icons.count} posições",mint)
+                    action("+") { configureIcons(icons.copy(count=minOf(24,icons.count+1))) }
+                }
+                info.row().apply {
+                    action("Horizontal",icons.horizontal) { configureIcons(icons.copy(horizontal=true)) }
+                    action("Vertical",!icons.horizontal) { configureIcons(icons.copy(horizontal=false)) }
+                }
+                info.row().apply {
+                    action("Após /",icons.fraction) { configureIcons(icons.copy(fraction=true)) }
+                    action("Texto inteiro",!icons.fraction) { configureIcons(icons.copy(fraction=false)) }
+                }
             }
             if (field.canLink) {
                 info.caption("Valor se faltar nesta coluna ligada",gray,12)
@@ -1198,16 +1247,18 @@ class FloatingOverlayService : Service() {
                 canvasPanel()
             }
         }
-        val outputs = root.namedOutputs().sortedByDescending { (_,a) ->
-            a.id == field.id || a.children.orEmpty().any { it.id == field.id }
+        info.orderFields(root) { index,delta ->
+            layer.update(layer.root.moveOutput(index,delta))
+            canvasPanel()
         }
+        val outputs = root.namedOutputs()
         if (container) info.caption("Área principal · desenhe os campos dentro da moldura.",mint)
         for ((path,a) in outputs) {
             val image = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
             if (!a.text) info.addView(image,-1,dp(56))
             if (path.isNotBlank()) info.caption(path,mint,12)
             val label = info.caption(if (container) "" else "Lendo…",Color.WHITE)
-            label.maxLines = 5
+            label.maxLines = a.icons?.count ?: 5
             results.add(ResultRow(a,image,label))
         }
         info.caption(if (layer.connecting) "Toque na lista vizinha ou arraste uma linha até ela."
@@ -1303,11 +1354,10 @@ class FloatingOverlayService : Service() {
         }
         addView(image,-1,dp(if (area.text) 60 else 96))
         if (!reading) {
-            snapshotAction()
             if (area.text && area.listMode == null) caption("Toque na palavra ou arraste na horizontal. Deslize na vertical para rolar.",mint)
         }
         if (reading && area.text && area.grid == null && area.listMode != ListMode.RECIPE) image.visibility = View.GONE
-        val label = caption(if (reading && paused) "Leitura pausada" else "Aguardando recorte…")
+        val label = caption("Aguardando recorte…")
         val result = ResultRow(area,image,label)
         results.add(result)
         if (!reading && area.text && area.listMode == null) enableSelection(result)
@@ -1357,16 +1407,6 @@ class FloatingOverlayService : Service() {
                 action("Limpar") { list.clear(); warning.visibility = View.GONE; update() }
             }
             update()
-        }
-    }
-
-    private fun LinearLayout.snapshotAction() {
-        snapshotButton = action("Conferir sem painel") {
-            if (frozen) render(keepPosition = true)
-            else {
-                snapshot = true
-                revision++
-            }
         }
     }
 
@@ -1473,7 +1513,7 @@ class FloatingOverlayService : Service() {
             if (!active) group.status.text = when {
                 positions[id]?.ambiguous == true -> "Duas regiões parecidas · inclua um detalhe único"
                 positions[id] != null && positions[id]?.box == null -> "Fora de vista · deixe a moldura livre"
-                fields.any { it.id in blocked } -> "Área inativa · afaste o painel ou confira sem ele."
+                fields.any { it.id in blocked } -> "Área inativa · afaste o painel."
                 state == FrameState.CHECKING -> "Conferindo novo item…"
                 else -> "Área inativa · aguardando leitura completa"
             }
@@ -1515,7 +1555,7 @@ class FloatingOverlayService : Service() {
         while (scope.isActive) {
             delay(when {
                 !ScreenCaptureService.isReady -> 250L
-                mini || results.isEmpty() || (reading && paused) -> 350L
+                mini || results.isEmpty() -> 350L
                 training && !snapshot -> maxOf(450L,interval)
                 snapshot -> 20L
                 (editor as? VisualEditor)?.dragCrop != null -> 80L
@@ -1531,7 +1571,7 @@ class FloatingOverlayService : Service() {
                 continue
             }
             missing = 0
-            if (mini || results.isEmpty() || (reading && paused)) {
+            if (mini || results.isEmpty()) {
                 manager.drainFrames()
                 continue
             }
@@ -1593,7 +1633,6 @@ class FloatingOverlayService : Service() {
                 }
                 if (single && !memorizing) {
                     frozen = true
-                    snapshotButton?.text = "Prévia fixa · Voltar ao vivo"
                 }
                 val excluded = if (single) null else Box(overlay.left,overlay.top,overlay.width(),overlay.height())
                 val locating = SystemClock.elapsedRealtime()
@@ -1619,7 +1658,7 @@ class FloatingOverlayService : Service() {
                         blocked.add(area.id)
                         if (reading) continue
                         result.recognition = null
-                        result.label.text = "Mova o painel ou confira sem ele."
+                        result.label.text = "Mova o painel."
                         result.image.setImageDrawable(null)
                         continue
                     }
@@ -1644,7 +1683,10 @@ class FloatingOverlayService : Service() {
                             values[area.id] = prior.text
                             show[area.id] = {
                                 val label = if (area.grid != null && prior.text.contains("= ?")) "Confira os campos com ? em Resultado\n" + prior.text else prior.text
-                                if (result.label.text.toString() != label) result.label.text = label
+                                if (result.label.text.toString() != label) {
+                                    if (area.icons != null) result.label.showIcons(area.icons,prior.image,label)
+                                    else result.label.text = label
+                                }
                                 if ((result.image.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap !== prior.image)
                                     result.image.setImageBitmap(prior.image)
                             }
@@ -1659,7 +1701,11 @@ class FloatingOverlayService : Service() {
                             withContext(Dispatchers.Default) {
                                 Bitmap.createScaledBitmap(crop,crop.width*2,crop.height*2,true)
                             } else crop
-                        val elements = if (area.grid != null)
+                        val icons = area.icons
+                        val elements = if (icons != null && area.listMode == ListMode.ICONS) {
+                            if (icons.fraction) requests++
+                            crop.readIcons(icons) { manager.read(it) }
+                        } else if (area.grid != null)
                             readElements(area,crop,trainingStore) { manager.read(it) } else null
                         val recognized = if (area.listMode == ListMode.PAIRED) {
                             requests++
@@ -1707,7 +1753,8 @@ class FloatingOverlayService : Service() {
                         }
                         val display = {
                             result.image.setImageBitmap(crop)
-                            if (result.label.text.toString() != text) result.label.text = text
+                            if (icons != null && raw.isNotBlank()) result.label.showIcons(icons,crop,if (training) raw else text)
+                            else if (result.label.text.toString() != text) result.label.text = text
                             Unit
                         }
                         if (reading) show[area.id] = display else display()
