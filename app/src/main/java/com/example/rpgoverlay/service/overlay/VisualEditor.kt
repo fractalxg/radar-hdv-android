@@ -26,6 +26,8 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
     private var y1 = 0
     private var shifting = false
     private var resizing = false
+    private var left = false
+    private var top = false
     private var hit: Area? = null
     private var pending: Box? = null
     val dragCrop: Area? get() = pending?.let {
@@ -77,6 +79,12 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
         canvas.translate(-origin[0].toFloat(),-origin[1].toFloat())
         val fields = root.children.orEmpty()
         drawBox(canvas,root.box,mint,root.name,selectedId == root.id)
+        if (selectedId == root.id && root.box.w > 0) {
+            brush.color = mint
+            val b = root.box
+            for (x in listOf(b.x,b.x+b.w)) for (y in listOf(b.y,b.y+b.h))
+                canvas.drawCircle(x.toFloat(),y.toFloat(),6*scale,brush)
+        }
         for (field in fields) {
             val active = field.id == selectedId
             drawBox(canvas,field.box,if (active) mint else gold,field.name,active)
@@ -102,9 +110,13 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
             MotionEvent.ACTION_DOWN -> {
                 x0=x; y0=y; x1=x; y1=y
                 val b = selected.box
-                resizing = !connecting && b.w > 0 && abs(b.x+b.w-x)<10*scale && abs(b.y+b.h-y)<10*scale
-                shifting = !connecting && !resizing && root.box.w > 0 && selectedId == root.id &&
-                    x in root.box.x..root.box.x+root.box.w && y in (root.box.y-16*scale).toInt()..root.box.y
+                val main = selectedId == root.id
+                left = main && abs(b.x-x) < 14*scale && x < b.x+b.w/2
+                top = main && abs(b.y-y) < 14*scale && y < b.y+b.h/2
+                resizing = !connecting && b.w > 0 && (left || abs(b.x+b.w-x)<14*scale) &&
+                    (top || abs(b.y+b.h-y)<14*scale)
+                shifting = !connecting && !resizing && b.w > 0 && main &&
+                    x in b.x..b.x+b.w && abs(y-b.y) <= 10*scale
                 hit = if (resizing || shifting) selected else child
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
@@ -118,7 +130,12 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
                     connecting || !moved -> null
                     resizing && source != null -> {
                         val b = source.box
-                        Box(b.x,b.y,maxOf(8,x-b.x),maxOf(8,y-b.y)).inside(if (source.id == root.id) full else root.box)
+                        val bounds = if (source.id == root.id) Box(0,0,root.width,root.height) else root.box
+                        val l = if (left) x.coerceIn(bounds.x,b.x+b.w-8) else b.x
+                        val t = if (top) y.coerceIn(bounds.y,b.y+b.h-8) else b.y
+                        val r = if (left) b.x+b.w else x.coerceIn(minOf(l+8,bounds.x+bounds.w),bounds.x+bounds.w)
+                        val bottom = if (top) b.y+b.h else y.coerceIn(minOf(t+8,bounds.y+bounds.h),bounds.y+bounds.h)
+                        Box(l,t,r-l,bottom-t)
                     }
                     source != null -> source.box.copy(x=source.box.x+x-x0,y=source.box.y+y-y0).inside(if (shifting) full else root.box)
                     root.box.w == 0 -> Box.between(x0,y0,x,y,false).inside(full)
@@ -138,7 +155,10 @@ internal class VisualEditor(context: Context, initial: Area, val refresh: () -> 
                         !moved -> selectedId = child?.id ?: root.id
                         next != null && root.box.w == 0 -> root = root.copy(box=next)
                         next != null && source != null -> {
-                            val adjusted = source.reframe(next)
+                            val adjusted = if (resizing && source.id == root.id) {
+                                // Adjusting the frame should not displace already aligned fields.
+                                source.copy(box=next,children=source.children?.map { it.reframe(it.box.inside(next)) })
+                            } else source.reframe(next)
                             val peer = root.children.orEmpty().find { it.id == source.linkedTo || it.linkedTo == source.id }
                             if (peer == null) update(adjusted)
                             else {

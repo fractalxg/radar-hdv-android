@@ -4,16 +4,16 @@ Leitor flutuante de regiões da tela para Android. A moldura principal agrupa ca
 
 ## Desenho ao vivo
 
-1. Em **Áreas → Criar área**, desenhe a moldura principal incluindo detalhes estáveis. Dê um nome no painel junto ao recorte. A moldura com campos serve apenas para localização e agrupamento. Arraste o painel pelo cabeçalho se ele cobrir alguma informação.
+1. Em **Áreas → Criar área**, desenhe a moldura principal incluindo detalhes estáveis. Dê um nome no painel junto ao recorte. Arraste qualquer canto para ajustar a moldura e a borda superior para mover o conjunto. Toque no espaço livre dentro da moldura para selecioná-la novamente. A moldura com campos serve apenas para localização e agrupamento. Arraste o painel pelo cabeçalho se ele cobrir alguma informação.
 2. Desenhe os campos dentro da moldura sem sair do editor. Nomeie cada um e escolha **Texto** ou **Imagem**. Em **Texto**, escolha **Texto simples** ou **Lista**. A prévia é atualizada durante o desenho. Toque em um campo para editá-lo, arraste o centro para mover ou o canto inferior direito para redimensionar.
 3. Para ligar duas listas na vertical, desenhe as duas colunas lado a lado. Na segunda, escolha **Lista → Ligar listas** e toque na primeira ou trace uma linha entre elas. A linha verde indica a ligação. Toque em **Desligar listas** para desfazer. O Radar associa valores alinhados pela altura. O OCR lê cada coluna separadamente. Uma linha sem par é omitida, salvo quando há um valor padrão na coluna vazia.
 
    Para Trigo, desenhe **Lotes** sobre os ícones e **Preços** sobre a última coluna. Em **Lotes**, informe `1` em **Valor se faltar nesta coluna ligada**. Assim, o preço `11` sem número no ícone retorna `1 | 11`. Confira a prévia, pois um número perdido pelo OCR também pode acionar o valor padrão.
 
-4. Toque em **Conferir** para salvar, memorizar a moldura sem o painel e abrir **Resultado**. Confira os valores finais e use **Ver ao vivo** para acompanhar a janela em **Leitura**.
-5. Para configurar regex, listas de elementos ou campos aninhados adicionais, abra **Avançado**. Use **Usar campo** para voltar ao nível anterior. Em modelos simples, **Voltar ao desenho** reabre a edição visual. Modelos complexos abrem diretamente no editor avançado.
+4. Toque em **Salvar**. O Radar memoriza a moldura sem o painel e abre **Leitura** automaticamente. Listas ligadas com valor padrão mostram somente as ofertas visíveis, sem juntar preços de recursos diferentes.
+5. Para configurar regex, listas de elementos ou campos aninhados adicionais, mantenha **Editar** pressionado em **Áreas**. Use **Usar campo** para voltar ao nível anterior. Em modelos simples, **Voltar ao desenho** reabre a edição visual. Modelos complexos abrem diretamente no editor avançado.
 
-**Exemplo:** em uma área chamada Item, desenhe uma lista para Gemas e outra para Kamas. Uma linha com 614 e 70.000 retorna `614 | 70.000`. Cada lista admite uma ligação. Para associar ícones e mais de duas colunas, use **Avançado → Tipo → Lista de elementos**.
+**Exemplo:** em uma área chamada Item, desenhe uma lista para Gemas e outra para Kamas. Uma linha com 614 e 70.000 retorna `614 | 70.000`. Cada lista admite uma ligação. Para associar ícones e mais de duas colunas, use **Tipo → Lista de elementos** no formulário.
 
 O registro no histórico é opcional. Recolher a janela pausa o processamento.
 
@@ -35,7 +35,7 @@ Em **Leitura**, o botão **Conferir sem painel** no topo captura uma prévia de 
 
 Salvar memoriza amostras visuais da moldura e das regiões fora dos campos variáveis. Em áreas sem campos, as amostras incluem o conteúdo. Para atualizar áreas antigas, deixe o alvo visível e use **Resultado → Ajustar moldura**. Se não houver contraste suficiente, o app avisa e usa posição fixa.
 
-Ao mover a janela mantenha a escala e a orientação. **Leitura** verifica a última posição antes de procurar em toda a tela. A busca completa também roda periodicamente para conferir ambiguidades. Se o alvo memorizado sumir, a leitura fica suspensa. Mantenha o painel afastado da moldura. **Resultado** usa uma captura fixa. Toque em **Nova captura** para renová-la.
+Ao mover a janela mantenha a escala e a orientação. **Leitura** verifica a última posição antes de procurar em toda a tela. A busca completa também roda periodicamente para conferir ambiguidades. Se o alvo memorizado sumir, a leitura fica suspensa. Mantenha o painel afastado da moldura. **Resultado** usa uma captura fixa. Volte a **Leitura** para acompanhar alterações. Abra **Resultado** para revisar e registrar os valores atuais.
 
 O Radar compara os pixels dos recortes antes de repetir o OCR. O intervalo conta a partir do início da leitura anterior, sem processar dois quadros ao mesmo tempo. Veja em **⚙** o tempo do último ciclo ao vivo e a quantidade de campos processados ou reaproveitados. O tempo total inclui a aquisição do quadro, a localização e o processamento dos campos.
 

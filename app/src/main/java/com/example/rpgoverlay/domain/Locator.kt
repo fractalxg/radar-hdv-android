@@ -58,17 +58,43 @@ class Locator(private val pixels: IntArray, private val width: Int, private val 
             order.map { colors[it] }.toIntArray())
     }
 
+    // Earlier versions ranked individual colours. Several of the strongest
+    // points can all belong to the same changing icon. Spread the vote.
+    private fun landmarks(ref: VisualReference): IntArray {
+        val cells = mutableSetOf<Int>()
+        val groups = Array(4) { mutableListOf<Int>() }
+        for (i in ref.offsets.indices step 2) {
+            val p = ref.offsets[i]
+            val cell = (p%ref.width)*4/ref.width + (p/ref.width)*4/ref.height*4
+            val quadrant = (cell%4)/2 + (cell/8)*2
+            if (cells.add(cell)) groups[quadrant].add(i)
+        }
+        return groups.flatMap { it.take(2) }.toIntArray()
+    }
+
+    private fun aligned(base: Int, steps: IntArray, colors: IntArray, points: IntArray): Boolean {
+        var needed = minOf(4,points.size)
+        for (i in points.indices) {
+            val k = points[i]
+            if (distance(pixels[base+steps[k]],colors[k]) <= 60 && --needed == 0) return true
+            if (points.size-i-1 < needed) return false
+        }
+        return false
+    }
+
     fun stillAt(ref: VisualReference, box: Box, excluded: Box?): Boolean {
         if (box.w != ref.width || box.h != ref.height || box.x < 0 || box.y < 0 ||
             box.x+box.w > width || box.y+box.h > height) return false
         if (excluded != null && box.x < excluded.x+excluded.w && box.x+box.w > excluded.x &&
             box.y < excluded.y+excluded.h && box.y+box.h > excluded.y) return false
-        val limit = 12*ref.colors.size
+        val steps = IntArray(ref.offsets.size) { ref.offsets[it]/box.w*width + ref.offsets[it]%box.w }
+        if (!aligned(box.y*width+box.x,steps,ref.colors,landmarks(ref))) return false
+        val limit = 25*ref.colors.size
         var error = 0
         for (i in ref.offsets.indices) {
             val offset = ref.offsets[i]
-            error += minOf(180,distance(pixels[(box.y+offset/box.w)*width + box.x+offset%box.w],ref.colors[i]))
-            if (error > limit || (i == 7 && error > 320)) return false
+            error += minOf(120,distance(pixels[(box.y+offset/box.w)*width + box.x+offset%box.w],ref.colors[i]))
+            if (error > limit) return false
         }
         return true
     }
@@ -78,22 +104,21 @@ class Locator(private val pixels: IntArray, private val width: Int, private val 
         val h = ref.height
         val steps = IntArray(ref.offsets.size) { ref.offsets[it]/w*width + ref.offsets[it]%w }
         val colors = ref.colors
-        val limit = 36 * colors.size
+        val points = landmarks(ref)
+        val limit = 30 * colors.size
         var best = limit+1
         var second = Int.MAX_VALUE
         var match: Box? = null
         for (y in 0..height-h) {
             candidate@ for (x in 0..width-w) {
                 val base = y*width+x
-                // Two independent landmarks keep one changed pixel from vetoing a match.
-                if (distance(pixels[base+steps[0]],colors[0]) > 96 &&
-                    distance(pixels[base+steps[4]],colors[4]) > 96) continue
+                if (!aligned(base,steps,colors,points)) continue
                 if (excluded != null && x < excluded.x+excluded.w && x+w > excluded.x &&
                     y < excluded.y+excluded.h && y+h > excluded.y) continue
                 var error = 0
                 for (i in steps.indices) {
-                    error += minOf(180,distance(pixels[base+steps[i]],colors[i]))
-                    if (error > limit || (i == 7 && error > 480) || (i == 31 && error > 1500))
+                    error += minOf(120,distance(pixels[base+steps[i]],colors[i]))
+                    if (error >= minOf(limit+1,best+5*colors.size+1))
                         continue@candidate
                 }
                 val previous = match

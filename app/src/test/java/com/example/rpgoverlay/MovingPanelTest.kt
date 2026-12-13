@@ -36,4 +36,24 @@ class MovingPanelTest {
         assertNull(finder.learnArea(root))
         assertNull(finder.learnArea(root.copy(children=listOf(child.copy(box=original)))))
     }
+
+    @Test fun differentIconAndTitleWithSameWindow() {
+        val panel = root.copy(children=listOf(child.copy(box=Box(50,130,120,40))))
+        fun render(b: Box, icon: Int) {
+            paint(b,0x282828)
+            for (y in 0 until b.h) for (x in 0 until b.w) {
+                if ((x in 14..63 && y in 18..64) || (y in 3..10 && x in 8..84))
+                    pixels[(b.y+y)*480+b.x+x] = icon
+            }
+        }
+        render(original,0xffffff)
+        val ref = requireNotNull(finder.learnArea(panel))
+        render(original,0x101010)
+        assertTrue(finder.stillAt(ref,original,null))
+        val moved = original.copy(x=249,y=119)
+        render(moved,0x67ad12)
+        assertEquals(moved,finder.find(ref).box)
+        pixels.fill(0x282828)
+        assertNull(finder.find(ref).box)
+    }
 }

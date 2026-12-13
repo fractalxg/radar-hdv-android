@@ -460,6 +460,13 @@ class FloatingOverlayService : Service() {
                             row.action("Editar") {
                                 if (a.matches(screen.x,screen.y)) edit(a)
                                 else notice("Gire a tela para editar esta área.")
+                            }.setOnLongClickListener {
+                                if (a.matches(screen.x,screen.y)) {
+                                    ancestors.clear()
+                                    draft = a.reframe(a.currentBox(),screen.x,screen.y)
+                                    render()
+                                } else notice("Gire a tela para editar esta área.")
+                                true
                             }
                             row.action("Excluir") { deleting = a.id; render() }
                         }
@@ -546,7 +553,7 @@ class FloatingOverlayService : Service() {
         focusArea = root.id
         openTraining = root.id
         learningId = root.id
-        tab = Tab.TRAIN
+        tab = Tab.READ
         render()
     }
 
@@ -942,6 +949,7 @@ class FloatingOverlayService : Service() {
             openTraining = null
             render()
         }
+        caption("Área salva · revisão fixa para corrigir ou registrar. A aba Leitura acompanha as mudanças.",gray,12)
         locationControls(root)
         val fields = root.reframe(root.bounds(screen.x,screen.y),screen.x,screen.y).namedOutputs()
         for ((path,area) in fields) {
@@ -960,15 +968,6 @@ class FloatingOverlayService : Service() {
             edits.action("Desfazer edições") { samples.values.forEach { it.refresh() } }
             edits.action("Aplicar correções") { applySamples() }
             recordControls(root)
-        }
-        panel.row().apply {
-            action("Nova captura") {
-                if (pendingEdits()) notice("Aplique ou descarte as correções.") else render()
-            }
-            action("Ver ao vivo",true) {
-                if (!pendingEdits()) focusArea = root.id
-                show(Tab.READ)
-            }
         }
     }
 
@@ -1212,19 +1211,12 @@ class FloatingOverlayService : Service() {
             results.add(ResultRow(a,image,label))
         }
         info.caption(if (layer.connecting) "Toque na lista vizinha ou arraste uma linha até ela."
-            else "Desenhe outro campo dentro da área. Toque para editar. Arraste o canto para ajustar.",gray,12)
-        info.row().apply {
-            if (!main) action("Remover") { layer.deleteSelected() }
-            action("Avançado") {
-                dismissKeyboard()
-                removeEditor()
-                draft = layer.root
-                if (main) render() else enter(layer.selected)
-            }
-        }
+            else if (main) "Arraste os cantos para ajustar ou a borda superior para mover. Desenhe os campos dentro."
+            else "Toque no espaço livre da moldura para ajustar a área.",gray,12)
+        if (!main) info.action("Remover campo") { layer.deleteSelected() }
         panel.row().apply {
             action("Cancelar") { exit() }
-            action("Conferir",true) {
+            action("Salvar",true) {
                 val area = layer.root
                 if (container) return@action notice("Desenhe um campo dentro da área.")
                 if (area.name.isBlank() || area.children.orEmpty().any { it.name.isBlank() })
@@ -1319,7 +1311,7 @@ class FloatingOverlayService : Service() {
         val result = ResultRow(area,image,label)
         results.add(result)
         if (!reading && area.text && area.listMode == null) enableSelection(result)
-        if (reading && area.text && area.listMode in setOf(ListMode.ROWS,ListMode.PAIRED)) {
+        if (reading && area.text && area.accumulatesRows()) {
             val list = collections.getOrPut(area.id) { ScrollList() }
             val details = ScrollView(context).apply {
                 visibility = View.GONE
@@ -1518,6 +1510,7 @@ class FloatingOverlayService : Service() {
 
     private suspend fun scan() {
         var missing = 0
+        var learningRetries = 0
         var started = 0L
         while (scope.isActive) {
             delay(when {
@@ -1561,7 +1554,8 @@ class FloatingOverlayService : Service() {
             val point = IntArray(2)
             panel.getLocationOnScreen(point)
             val overlay = Rect(point[0],point[1],point[0]+panel.width,point[1]+panel.height)
-            val single = snapshot
+            val memorizing = learningId != null && reading
+            val single = snapshot || memorizing
             snapshot = false
             if (single) {
                 manager.drainFrames()
@@ -1579,12 +1573,15 @@ class FloatingOverlayService : Service() {
             }
             if (frame == null) {
                 if (single && current == revision) {
+                    if (memorizing && learningRetries++ < 2) continue
+                    learningRetries = 0
                     learningId = null
                     notice("Sem quadro disponível. Tente novamente.")
                     if (training) rows.forEach { it.label.text = "Sem captura. Tente novamente ou digite um exemplo." }
                 }
                 continue
             }
+            learningRetries = 0
             try {
                 if (current != revision) continue
                 if (frame.width != screen.x || frame.height != screen.y) {
@@ -1594,7 +1591,7 @@ class FloatingOverlayService : Service() {
                     }
                     continue
                 }
-                if (single) {
+                if (single && !memorizing) {
                     frozen = true
                     snapshotButton?.text = "Prévia fixa · Voltar ao vivo"
                 }

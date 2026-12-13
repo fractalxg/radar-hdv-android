@@ -123,7 +123,12 @@ class ScrollList {
 }
 
 
-fun Area.hasList() = outputs().any { it.text && it.listMode != null }
+// A default fills absent cells in a snapshot. Carrying those rows forward
+// would mix offers across resources when the definition has no name field.
+fun Area.accumulatesRows() = listMode == ListMode.ROWS ||
+    (listMode == ListMode.PAIRED && children.orEmpty().none { !it.fallback.isNullOrBlank() })
+
+fun Area.hasList() = outputs().any { it.text && it.accumulatesRows() }
 
 fun Area.identityField(): Area? {
     val simple = outputs().filter { it.text && it.listMode == null }
