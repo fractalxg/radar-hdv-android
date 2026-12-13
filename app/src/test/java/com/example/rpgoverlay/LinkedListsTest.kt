@@ -37,4 +37,26 @@ class LinkedListsTest {
         val image = parent.withChild(right.copy(text=false))
         assertEquals(image,image.linkColumns("a","b"))
     }
+
+    @Test fun wheatBadgeAbovePriceWithMissingUnit() {
+        val target = parent.withChild(left.copy(fallback="1")).linkColumns("a","b").outputs().single()
+        val badges = Recognition("10 100 1000",listOf(
+            Word(0,2,Box(7,1,15,7)),Word(3,6,Box(7,65,20,7)),Word(7,11,Box(7,97,24,7))))
+        val prices = Recognition("120 11 815 6,998",listOf(
+            Word(0,3,Box(40,17,21,8)),Word(4,6,Box(40,49,15,8)),
+            Word(7,10,Box(40,81,21,8)),Word(11,16,Box(40,113,36,8))))
+        val scan = target.combineColumns(listOf(badges,prices))
+        assertEquals(listOf("10 | 120","1 | 11","100 | 815","1000 | 6,998"),
+            scan.pairedRows(target) { _,v -> v })
+        assertEquals(emptyList<String>(),target.combineColumns(listOf(badges,Recognition("",emptyList())))
+            .pairedRows(target) { _,v -> v })
+    }
+
+    @Test fun defaultWorksOnRightAndCannotCreateEmptyRows() {
+        val target = parent.withChild(right.copy(fallback="x")).linkColumns("a","b").outputs().single()
+        val empty = Recognition("",emptyList())
+        val one = Recognition("abc",listOf(Word(0,3,Box(3,4,20,10))))
+        assertEquals(listOf("abc | x"),target.combineColumns(listOf(one,empty)).pairedRows(target) { _,v -> v })
+        assertTrue(empty.pairedRows(target) { _,v -> v }.isEmpty())
+    }
 }

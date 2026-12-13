@@ -32,7 +32,7 @@ fun Area.outputChildren(): List<Area> {
         val y = minOf(a.y,b.y)
         val union = Box(x,y,maxOf(a.x+a.w,b.x+b.w)-x,maxOf(a.y+a.h,b.y+b.h)-y)
         left.copy(id=left.id+"+"+right.id,name=left.name+" | "+right.name,box=union,
-            children=listOf(left,right),listMode=ListMode.PAIRED,ruleId=null)
+            children=listOf(left,right),listMode=ListMode.PAIRED,ruleId=null,fallback=null)
     }
 }
 
@@ -59,16 +59,47 @@ fun Recognition.pairedRows(pair: Area, extract: (Area,String) -> String?): List<
         }
     }
     val (a,b) = requireNotNull(pair.children)
-    val right = column(b).toMutableList()
-    return column(a).mapNotNull { left ->
-        val match = right.singleOrNull { abs(it.center-left.center) <= maxOf(it.height,left.height)*2/3 }
-            ?: return@mapNotNull null
-        right.remove(match)
-        left.value+" | "+match.value
+    val left = column(a)
+    val right = column(b)
+    // Badge text can sit above the centre of its row. Never cross half a row.
+    val pitch = (left.zipWithNext { x,y -> y.center-x.center } +
+        right.zipWithNext { x,y -> y.center-x.center }).minOrNull()
+    fun near(x: Line,y: Line): Boolean {
+        val distance = abs(x.center-y.center)
+        return distance <= maxOf(x.height,y.height)*3/2 && (pitch == null || distance*2 < pitch)
     }
+    val rows = mutableListOf<Pair<Int,String>>()
+    for (x in left) {
+        val candidates = right.filter { near(x,it) }
+        val y = candidates.singleOrNull()
+        if (y != null && left.count { near(it,y) } == 1)
+            rows.add(y.center to (x.value+" | "+y.value))
+        else if (candidates.isEmpty() && !b.fallback.isNullOrBlank())
+            rows.add(x.center to (x.value+" | "+b.fallback))
+    }
+    if (!a.fallback.isNullOrBlank()) for (y in right) {
+        if (left.none { near(it,y) }) rows.add(y.center to (a.fallback+" | "+y.value))
+    }
+    return rows.sortedBy { it.first }.map { it.second }
 }
 
 fun Area.supportsCanvas() = (listOf(this)+children.orEmpty()).all {
     it.grid == null && (it.listMode == null || it.listMode == ListMode.ROWS) &&
         (it.id == id || it.children.isNullOrEmpty())
+}
+
+// Map independent OCR passes back into the common coordinate space.
+fun Area.combineColumns(columns: List<Recognition>): Recognition {
+    val text = StringBuilder()
+    val words = mutableListOf<Word>()
+    requireNotNull(children).zip(columns).forEach { (field,scan) ->
+        val offset = text.length
+        text.append(scan.text).append('\n')
+        for (word in scan.words) {
+            val b = word.box
+            words.add(Word(offset+word.start,offset+word.end,
+                b.copy(x=b.x+field.box.x-box.x,y=b.y+field.box.y-box.y)))
+        }
+    }
+    return Recognition(text.toString(),words)
 }

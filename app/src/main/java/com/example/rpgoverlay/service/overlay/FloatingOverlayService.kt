@@ -445,7 +445,7 @@ class FloatingOverlayService : Service() {
                     if (areas.isEmpty()) body.caption("Dê um nome a cada informação e marque onde ela aparece na tela.")
                     areas.forEach { a ->
                         body.caption(a.name, mint,17)
-                        body.caption((if (a.text) "Texto" else "Imagem") +
+                        body.caption((if (!a.children.isNullOrEmpty()) "Área · ${a.children.size} campos" else if (a.text) "Texto" else "Imagem") +
                             "  ·  " + a.box.w + " × " + a.box.h + " px  ·  " +
                             if (a.width > a.height) "Paisagem" else "Retrato")
                         val row = body.row()
@@ -484,7 +484,7 @@ class FloatingOverlayService : Service() {
         }
         val previous = areas.flatMap { it.outputs() }.associateBy { it.id }
         val fields = next.flatMap { it.outputs() }
-        collections.keys.retainAll(fields.filter { it.text && it.listMode != null && previous[it.id]?.listMode == it.listMode }.map { it.id }.toSet())
+        collections.keys.retainAll(fields.filter { it.text && it.listMode != null && previous[it.id] == it }.map { it.id }.toSet())
         store.save(next)
         areas.clear()
         areas.addAll(next)
@@ -1005,7 +1005,7 @@ class FloatingOverlayService : Service() {
                     action("Imagem",!a.text) { change(a.copy(text=false,grid=null,listMode=null)) }
                 }
                 if (!inElement) row().apply {
-                    action("Lista",a.listMode == ListMode.ROWS) {
+                    if (a.text && grid == null) action("Lista",a.listMode == ListMode.ROWS) {
                         change(a.copy(text=true,grid=null,listMode=ListMode.ROWS))
                     }
                     action("Lista de elementos",grid != null) { change(a.configure(grid ?: ElementGrid())) }
@@ -1164,16 +1164,28 @@ class FloatingOverlayService : Service() {
         info.input(if (main) "Nome da área" else "Nome do campo",field.name) {
             layer.update(layer.selected.copy(name=it))
         }
-        if (field.children.isNullOrEmpty()) {
+        val container = main && root.children.isNullOrEmpty() && areas.none { it.id == root.id }
+        if (!main && field.children.isNullOrEmpty()) {
             info.row().apply {
-                action("Texto",field.text && field.listMode == null) {
+                action("Texto",field.text) {
+                    if (field.text) return@action
                     change(layer.selected.copy(text=true,listMode=null))
                 }
                 action("Imagem",!field.text) {
                     change(layer.selected.copy(text=false,listMode=null,ruleId=null))
                 }
-                action("Lista",field.canLink) {
-                    change(layer.selected.copy(text=true,listMode=ListMode.ROWS))
+            }
+            if (field.text) info.row().apply {
+                action("Texto simples",!field.canLink) { change(layer.selected.copy(listMode=null)) }
+                action("Lista",field.canLink) { change(layer.selected.copy(listMode=ListMode.ROWS)) }
+            }
+            if (field.canLink) {
+                info.caption("Valor se faltar nesta coluna ligada",gray,12)
+                info.input("Opcional, ex. 1",field.fallback.orEmpty()) { value ->
+                    layer.update(layer.selected.copy(fallback=value.trim().ifBlank { null }))
+                    revision++
+                    val updated = layer.root.outputs().associateBy { it.id }
+                    results.replaceAll { row -> row.copy(area=updated[row.area.id] ?: row.area,cached=null) }
                 }
             }
         }
@@ -1190,11 +1202,12 @@ class FloatingOverlayService : Service() {
         val outputs = root.namedOutputs().sortedByDescending { (_,a) ->
             a.id == field.id || a.children.orEmpty().any { it.id == field.id }
         }
+        if (container) info.caption("Área principal · desenhe os campos dentro da moldura.",mint)
         for ((path,a) in outputs) {
             val image = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
             if (!a.text) info.addView(image,-1,dp(56))
             if (path.isNotBlank()) info.caption(path,mint,12)
-            val label = info.caption("Lendo…",Color.WHITE)
+            val label = info.caption(if (container) "" else "Lendo…",Color.WHITE)
             label.maxLines = 5
             results.add(ResultRow(a,image,label))
         }
@@ -1213,6 +1226,7 @@ class FloatingOverlayService : Service() {
             action("Cancelar") { exit() }
             action("Conferir",true) {
                 val area = layer.root
+                if (container) return@action notice("Desenhe um campo dentro da área.")
                 if (area.name.isBlank() || area.children.orEmpty().any { it.name.isBlank() })
                     return@action notice("Nomeie a área e os campos. Toque no recorte para editar.")
                 if (areas.any { it.id != area.id && it.name.equals(area.name.trim(),true) })
@@ -1538,7 +1552,7 @@ class FloatingOverlayService : Service() {
             val current = revision
             val canvas = editor as? VisualEditor
             val dragCrop = canvas?.dragCrop
-            if (canvas != null && canvas.root.box.w == 0 && dragCrop == null) {
+            if (canvas != null && canvas.root.children.isNullOrEmpty() && areas.none { it.id == canvas.root.id } && dragCrop == null) {
                 manager.drainFrames()
                 continue
             }
@@ -1650,7 +1664,14 @@ class FloatingOverlayService : Service() {
                             } else crop
                         val elements = if (area.grid != null)
                             readElements(area,crop,trainingStore) { manager.read(it) } else null
-                        val recognized = if (area.text && elements == null) manager.read(source) else null
+                        val recognized = if (area.listMode == ListMode.PAIRED) {
+                            requests++
+                            area.combineColumns(requireNotNull(area.children).map { field ->
+                                val box = field.box
+                                val cut = Bitmap.createBitmap(crop,box.x-area.box.x,box.y-area.box.y,box.w,box.h)
+                                try { manager.read(cut) } finally { if (cut !== crop) cut.recycle() }
+                            })
+                        } else if (area.text && elements == null) manager.read(source) else null
                         if (current != revision || selecting) break
                         val mode = area.listMode
                         val raw = elements ?: if (mode != null && recognized != null && (training || reading || editor is VisualEditor || lots || recipe != null)) {
@@ -1673,6 +1694,7 @@ class FloatingOverlayService : Service() {
                             training -> "OCR original ou exemplo"
                             editor is VisualEditor && raw.isNotBlank() -> trainingStore.evaluate(area,raw).finalValue ?: "Sem correspondência"
                             lots && raw.isBlank() -> "Confira as três colunas e os números dos lotes."
+                            mode == ListMode.PAIRED && raw.isBlank() -> "Sem pares. Confira o alinhamento ou defina um valor para células vazias."
                             raw.isBlank() -> "Nenhum texto reconhecido"
                             reading && area.grid != null && values[area.id].orEmpty().contains("= ?") ->
                                 "Confira os campos com ? em Resultado\n" + values[area.id].orEmpty()

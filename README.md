@@ -1,12 +1,15 @@
 # Radar HDV
 
-Leitor flutuante de regiões da tela para Android. Cada identificação tem nome, tipo, posição e tamanho. O app usa MediaProjection e ML Kit no próprio aparelho. A versão 1.1 substitui a detecção automática do mercado pelo editor manual. O catálogo anterior continua acessível.
+Leitor flutuante de regiões da tela para Android. A moldura principal agrupa campos de texto e imagem. O app usa MediaProjection e ML Kit no próprio aparelho. A versão 1.1 substitui a detecção automática do mercado pelo editor manual. O catálogo anterior continua acessível.
 
 ## Desenho ao vivo
 
-1. Em **Áreas → Criar área**, desenhe a moldura principal incluindo detalhes estáveis. Dê um nome no painel junto ao recorte. Arraste o painel pelo cabeçalho se ele cobrir alguma informação.
-2. Desenhe os campos dentro da moldura sem sair do editor. Nomeie cada um e escolha **Texto**, **Imagem** ou **Lista**. A prévia é atualizada durante o desenho. Toque em um campo para editá-lo, arraste o centro para mover ou o canto inferior direito para redimensionar.
-3. Para ligar duas listas na vertical, desenhe as duas colunas lado a lado. Na segunda, escolha **Lista → Ligar listas** e toque na primeira ou trace uma linha entre elas. A linha verde indica a ligação. Toque em **Desligar listas** para desfazer. O Radar associa valores alinhados pela altura. Uma linha sem par é omitida e não desloca os valores seguintes.
+1. Em **Áreas → Criar área**, desenhe a moldura principal incluindo detalhes estáveis. Dê um nome no painel junto ao recorte. A moldura com campos serve apenas para localização e agrupamento. Arraste o painel pelo cabeçalho se ele cobrir alguma informação.
+2. Desenhe os campos dentro da moldura sem sair do editor. Nomeie cada um e escolha **Texto** ou **Imagem**. Em **Texto**, escolha **Texto simples** ou **Lista**. A prévia é atualizada durante o desenho. Toque em um campo para editá-lo, arraste o centro para mover ou o canto inferior direito para redimensionar.
+3. Para ligar duas listas na vertical, desenhe as duas colunas lado a lado. Na segunda, escolha **Lista → Ligar listas** e toque na primeira ou trace uma linha entre elas. A linha verde indica a ligação. Toque em **Desligar listas** para desfazer. O Radar associa valores alinhados pela altura. O OCR lê cada coluna separadamente. Uma linha sem par é omitida, salvo quando há um valor padrão na coluna vazia.
+
+   Para Trigo, desenhe **Lotes** sobre os ícones e **Preços** sobre a última coluna. Em **Lotes**, informe `1` em **Valor se faltar nesta coluna ligada**. Assim, o preço `11` sem número no ícone retorna `1 | 11`. Confira a prévia, pois um número perdido pelo OCR também pode acionar o valor padrão.
+
 4. Toque em **Conferir** para salvar, memorizar a moldura sem o painel e abrir **Resultado**. Confira os valores finais e use **Ver ao vivo** para acompanhar a janela em **Leitura**.
 5. Para configurar regex, listas de elementos ou campos aninhados adicionais, abra **Avançado**. Use **Usar campo** para voltar ao nível anterior. Em modelos simples, **Voltar ao desenho** reabre a edição visual. Modelos complexos abrem diretamente no editor avançado.
 
