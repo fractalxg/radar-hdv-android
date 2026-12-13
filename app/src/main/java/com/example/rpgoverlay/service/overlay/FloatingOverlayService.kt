@@ -926,10 +926,15 @@ class FloatingOverlayService : Service() {
         if (a.text) {
             row().apply {
                 action("Simples",a.listMode == null) { change(a.copy(listMode = null)) }
-                action("Lista",a.listMode == ListMode.ROWS) { change(a.copy(listMode = ListMode.ROWS)) }
+                action("Lista",a.listMode != null) { change(a.copy(listMode = a.listMode ?: ListMode.ROWS)) }
             }
             if (a.listMode != null) {
-                caption("Enquadre a lista visível. Para preços, centralize a divisória entre os valores e exclua ícones e média.")
+                val lots = a.listMode == ListMode.LOTS
+                action("Lotes de recurso · 1 / 10 / 100 / 1000",lots) {
+                    change(a.copy(listMode = if (lots) ListMode.ROWS else ListMode.LOTS))
+                }
+                if (lots) caption("Inclua os ícones e as duas colunas de preços. Exclua cabeçalho e média. Sem número no ícone, assume 1 unidade. Confira em Treinar.")
+                else caption("Enquadre a lista visível. Para preços, centralize a divisória entre os valores e exclua ícones e média.")
                 caption("A regex é aplicada linha por linha.",mint)
             }
             rulePicker(a)
@@ -1055,7 +1060,7 @@ class FloatingOverlayService : Service() {
         val result = ResultRow(area,image,label)
         results.add(result)
         if (!reading && area.text && area.listMode == null) enableSelection(result)
-        if (reading && area.text && area.listMode != null) {
+        if (reading && area.text && area.listMode == ListMode.ROWS) {
             val list = collections.getOrPut(area.id) { ScrollList() }
             val details = ScrollView(context).apply {
                 visibility = View.GONE
@@ -1338,11 +1343,17 @@ class FloatingOverlayService : Service() {
                             val cut = Bitmap.createBitmap(frame,b.x,b.y,b.w,b.h)
                             if (cut === frame) frame.copy(Bitmap.Config.ARGB_8888,false) else cut
                         }
-                        val recognized = if (area.text) manager.read(crop) else null
+                        val lots = area.text && area.listMode == ListMode.LOTS
+                        val source = if (lots && crop.width < 900 && crop.height < 1000)
+                            withContext(Dispatchers.Default) {
+                                Bitmap.createScaledBitmap(crop,crop.width*2,crop.height*2,true)
+                            } else crop
+                        val recognized = if (area.text) manager.read(source) else null
                         if (current != revision || selecting) break
                         val mode = area.listMode
-                        val raw = if (mode != null && recognized != null && (training || reading)) {
-                            val page = recognized.rows(crop.width,crop.height)
+                        val raw = if (mode != null && recognized != null && (training || reading || lots)) {
+                            val page = if (lots) recognized.lots(source.width)
+                                else recognized.rows(crop.width,crop.height)
                             pages[area.id] = page
                             page.joinToString("\n")
                         } else recognized?.text.orEmpty()
@@ -1353,6 +1364,7 @@ class FloatingOverlayService : Service() {
                         val text = when {
                             !area.text -> "Imagem   ·   " + b.w + " × " + b.h + " px"
                             training -> "OCR original ou exemplo"
+                            lots && raw.isBlank() -> "Confira as três colunas e os números dos lotes."
                             raw.isBlank() -> "Nenhum texto reconhecido"
                             reading -> values[area.id].orEmpty()
                             else -> raw

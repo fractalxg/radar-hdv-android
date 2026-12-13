@@ -97,3 +97,10 @@ Instale a primeira versão assinada e salve itens. Publique uma versão superior
 - Leitura mostra **Área inativa** e suspende a coleta da definição se algum campo OCR ficar vazio, a regex não retornar valor ou o painel cobrir o recorte. A coleta anterior fica oculta enquanto a leitura estiver incompleta.
 - Use uma subárea de texto simples chamada **Nome** dentro de Item. Duas leituras completas com um nome novo reiniciam as listas dessa definição. Para outra oferta com o mesmo nome ou definições sem Nome, toque em **Novo item**.
 - Role em qualquer direção mantendo linhas em comum. Treinar reaproveita a lista quando a página visível pertence à coleta e a identidade confere. Confira os valores antes de registrar.
+
+## Preços de recursos por lote
+
+1. Em **Recurso**, mantenha **Nome** como texto simples. Crie uma subárea **Ofertas** e escolha **Texto OCR → Lista → Lotes de recurso**.
+2. Desenhe um único recorte da largura da tabela, incluindo os ícones à esquerda e as duas moedas. Reserve altura para quatro linhas. Exclua o cabeçalho e o preço médio.
+3. O Radar usa os números dos ícones para associar cada lote aos preços da mesma linha. Mostra os totais em ordem de quantidade, por exemplo `×10 | 44 G | 4,797 K`. Cada captura substitui a tabela anterior.
+4. Um ícone sem número reconhecido conta como unidade. Se o OCR perder uma etiqueta, confira a quantidade em **Treinar** antes de registrar. Lotes duplicados, rótulos inválidos ou pares incompletos interrompem a leitura da tabela.
