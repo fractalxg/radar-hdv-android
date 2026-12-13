@@ -48,7 +48,7 @@ class FloatingOverlayService : Service() {
         gravity = Gravity.TOP or Gravity.LEFT
     }
     private lateinit var panel: LinearLayout
-    private var editor: AreaEditor? = null
+    private var editor: View? = null
     private var screen = Point()
     private var draft: Area? = null
     private val ancestors = mutableListOf<Area>()
@@ -494,14 +494,15 @@ class FloatingOverlayService : Service() {
         ancestors.clear()
         draft = Area(UUID.randomUUID().toString(),"",true,Box(0,0,0,0),screen.x,screen.y,false)
         deleting = null
-        drawArea()
+        openCanvas(requireNotNull(draft))
     }
     private fun edit(a: Area) {
         ancestors.clear()
         draft = a.reframe(a.currentBox(),screen.x,screen.y)
         tab = Tab.AREAS
         deleting = null
-        render()
+        val root = requireNotNull(draft)
+        if (root.supportsCanvas()) openCanvas(root) else render()
     }
 
     private fun enter(child: Area) {
@@ -973,7 +974,8 @@ class FloatingOverlayService : Service() {
 
     private fun LinearLayout.form(a: Area) {
         val nested = ancestors.isNotEmpty()
-        if (!nested) caption("2   Campos da área",mint,16)
+        if (!nested && a.supportsCanvas()) action("Voltar ao desenho") { openCanvas(requireNotNull(draft)) }
+        else if (!nested) caption("2   Campos da área",mint,16)
         if (nested) {
             caption(ancestors.first().name.ifBlank { "Definição" } + "  ›  Subárea " + ancestors.size,peach)
         }
@@ -1096,6 +1098,134 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    private fun openCanvas(root: Area) {
+        tab = Tab.AREAS
+        ancestors.clear()
+        draft = root
+        val surface = VisualEditor(this,root,{ canvasPanel() },::notice)
+        val full = LayoutParams(-1,-1,LayoutParams.TYPE_APPLICATION_OVERLAY,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT)
+        wm.removeViewImmediate(panel)
+        wm.addView(surface,full)
+        editor = surface
+        panel.removeAllViews()
+        wm.addView(panel,params)
+        canvasPanel()
+    }
+
+    private fun canvasPanel() {
+        val layer = editor as? VisualEditor ?: return
+        draft = layer.root
+        render()
+        val field = layer.selected
+        val root = layer.root
+        val first = root.box.w == 0
+        val main = root.id == field.id
+        val width = minOf(dp(287),screen.x)
+        params.width = width
+        val height = minOf(dp(360),screen.y-dp(12))
+        val b = field.box
+        val margin = dp(8)
+        params.x = when {
+            first -> screen.x-width-margin
+            root.box.x+root.box.w+width+margin <= screen.x -> root.box.x+root.box.w+margin
+            root.box.x >= width+margin -> root.box.x-width-margin
+            b.x+b.w+width+margin <= screen.x -> b.x+b.w+margin
+            else -> b.x-width-margin
+        }.coerceIn(0,screen.x-width)
+        params.y = (if (first) margin else b.y).coerceIn(0,maxOf(0,screen.y-height))
+        params.height = if (first) LayoutParams.WRAP_CONTENT else height
+        val handle = panel.caption(if (first) "⠿  Desenhe a área principal" else
+            "⠿  " + (if (main) "Área" else "Campo") + "   ·   ${b.w} × ${b.h}",mint,14)
+        drag(handle)
+        fun exit() {
+            dismissKeyboard()
+            removeEditor()
+            draft = null
+            render()
+        }
+        if (first) {
+            val live = panel.caption("Arraste para ver a prévia")
+            live.maxLines = 3
+            results.add(ResultRow(root,ImageView(this),live))
+            panel.action("Cancelar") { exit() }
+            wm.updateViewLayout(panel,params)
+            return
+        }
+        val scroll = ScrollView(this)
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(info)
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        fun change(next: Area) {
+            layer.update(next)
+            layer.connecting = false
+            canvasPanel()
+        }
+        info.input(if (main) "Nome da área" else "Nome do campo",field.name) {
+            layer.update(layer.selected.copy(name=it))
+        }
+        if (field.children.isNullOrEmpty()) {
+            info.row().apply {
+                action("Texto",field.text && field.listMode == null) {
+                    change(layer.selected.copy(text=true,listMode=null))
+                }
+                action("Imagem",!field.text) {
+                    change(layer.selected.copy(text=false,listMode=null,ruleId=null))
+                }
+                action("Lista",field.canLink) {
+                    change(layer.selected.copy(text=true,listMode=ListMode.ROWS))
+                }
+            }
+        }
+        if (!main && field.canLink && root.children.orEmpty().count { it.canLink } >= 2) {
+            info.action(when {
+                layer.linked -> "Desligar listas"
+                layer.connecting -> "Toque na outra lista · cancelar"
+                else -> "Ligar listas"
+            },layer.connecting) {
+                if (layer.linked) layer.unlink() else layer.connecting = !layer.connecting
+                canvasPanel()
+            }
+        }
+        val outputs = root.namedOutputs().sortedByDescending { (_,a) ->
+            a.id == field.id || a.children.orEmpty().any { it.id == field.id }
+        }
+        for ((path,a) in outputs) {
+            val image = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+            if (!a.text) info.addView(image,-1,dp(56))
+            if (path.isNotBlank()) info.caption(path,mint,12)
+            val label = info.caption("Lendo…",Color.WHITE)
+            label.maxLines = 5
+            results.add(ResultRow(a,image,label))
+        }
+        info.caption(if (layer.connecting) "Toque na lista vizinha ou arraste uma linha até ela."
+            else "Desenhe outro campo dentro da área. Toque para editar. Arraste o canto para ajustar.",gray,12)
+        info.row().apply {
+            if (!main) action("Remover") { layer.deleteSelected() }
+            action("Avançado") {
+                dismissKeyboard()
+                removeEditor()
+                draft = layer.root
+                if (main) render() else enter(layer.selected)
+            }
+        }
+        panel.row().apply {
+            action("Cancelar") { exit() }
+            action("Conferir",true) {
+                val area = layer.root
+                if (area.name.isBlank() || area.children.orEmpty().any { it.name.isBlank() })
+                    return@action notice("Nomeie a área e os campos. Toque no recorte para editar.")
+                if (areas.any { it.id != area.id && it.name.equals(area.name.trim(),true) })
+                    return@action notice("Escolha outro nome para a área.")
+                dismissKeyboard()
+                removeEditor()
+                draft = area
+                commitDefinition()
+            }
+        }
+        wm.updateViewLayout(panel,params)
+    }
+
     private fun drawArea(discardOnCancel: Boolean = false, target: Area? = null) {
         val a = target ?: draft ?: return
         var selection = a.box.takeIf { it.w > 0 }
@@ -1175,7 +1305,7 @@ class FloatingOverlayService : Service() {
         val result = ResultRow(area,image,label)
         results.add(result)
         if (!reading && area.text && area.listMode == null) enableSelection(result)
-        if (reading && area.text && area.listMode == ListMode.ROWS) {
+        if (reading && area.text && area.listMode in setOf(ListMode.ROWS,ListMode.PAIRED)) {
             val list = collections.getOrPut(area.id) { ScrollList() }
             val details = ScrollView(context).apply {
                 visibility = View.GONE
@@ -1381,6 +1511,7 @@ class FloatingOverlayService : Service() {
                 mini || results.isEmpty() || (reading && paused) -> 350L
                 training && !snapshot -> maxOf(450L,interval)
                 snapshot -> 20L
+                (editor as? VisualEditor)?.dragCrop != null -> 80L
                 else -> (interval - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(35L)
             })
             val manager = ScreenCaptureService.instance?.captureManager
@@ -1405,7 +1536,14 @@ class FloatingOverlayService : Service() {
             var reused = 0
             var requests = 0
             val current = revision
-            val rows = results.toList()
+            val canvas = editor as? VisualEditor
+            val dragCrop = canvas?.dragCrop
+            if (canvas != null && canvas.root.box.w == 0 && dragCrop == null) {
+                manager.drainFrames()
+                continue
+            }
+            val rows = if (dragCrop != null) listOf(results.first().copy(area=dragCrop,cached=null))
+                else results.toList()
             val point = IntArray(2)
             panel.getLocationOnScreen(point)
             val overlay = Rect(point[0],point[1],point[0]+panel.width,point[1]+panel.height)
@@ -1475,7 +1613,7 @@ class FloatingOverlayService : Service() {
                         continue
                     }
                     try {
-                        val prior = if (reading && !single) result.cached else null
+                        val prior = if ((reading || editor is VisualEditor) && !single) result.cached else null
                         val crop = withContext(Dispatchers.Default) {
                             val cut = Bitmap.createBitmap(frame,b.x,b.y,b.w,b.h)
                             when {
@@ -1491,6 +1629,7 @@ class FloatingOverlayService : Service() {
                         if (prior != null && crop === prior.image) {
                             reused++
                             prior.page?.let { pages[area.id] = it }
+                            if (!reading) continue
                             values[area.id] = prior.text
                             show[area.id] = {
                                 val label = if (area.grid != null && prior.text.contains("= ?")) "Confira os campos com ? em Resultado\n" + prior.text else prior.text
@@ -1514,8 +1653,11 @@ class FloatingOverlayService : Service() {
                         val recognized = if (area.text && elements == null) manager.read(source) else null
                         if (current != revision || selecting) break
                         val mode = area.listMode
-                        val raw = elements ?: if (mode != null && recognized != null && (training || reading || lots || recipe != null)) {
+                        val raw = elements ?: if (mode != null && recognized != null && (training || reading || editor is VisualEditor || lots || recipe != null)) {
                             val page = if (recipe != null) recognized.recipeRows(recipe.second)
+                                else if (mode == ListMode.PAIRED) recognized.pairedRows(area) { field,value ->
+                                    trainingStore.evaluate(field,value).finalValue
+                                }
                                 else if (lots) recognized.lots(source.width)
                                 else recognized.rows(crop.width,crop.height)
                             pages[area.id] = page
@@ -1529,6 +1671,7 @@ class FloatingOverlayService : Service() {
                         val text = when {
                             !area.text -> "Imagem   ·   " + b.w + " × " + b.h + " px"
                             training -> "OCR original ou exemplo"
+                            editor is VisualEditor && raw.isNotBlank() -> trainingStore.evaluate(area,raw).finalValue ?: "Sem correspondência"
                             lots && raw.isBlank() -> "Confira as três colunas e os números dos lotes."
                             raw.isBlank() -> "Nenhum texto reconhecido"
                             reading && area.grid != null && values[area.id].orEmpty().contains("= ?") ->
@@ -1538,6 +1681,8 @@ class FloatingOverlayService : Service() {
                         }
                         if (current != revision || selecting) break
                         result.recognition = recognized?.takeIf { it.words.isNotEmpty() }
+                        if (editor is VisualEditor && area.text && raw.isNotBlank())
+                            result.cached = CachedRead(crop,text,pages[area.id])
                         if (reading && !single && !values[area.id].isNullOrBlank()) {
                             result.cached = CachedRead(crop,values.getValue(area.id),pages[area.id])
                         }

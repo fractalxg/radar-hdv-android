@@ -2,11 +2,15 @@
 
 Leitor flutuante de regiões da tela para Android. Cada identificação tem nome, tipo, posição e tamanho. O app usa MediaProjection e ML Kit no próprio aparelho. A versão 1.1 substitui a detecção automática do mercado pelo editor manual. O catálogo anterior continua acessível.
 
-## Como configurar
+## Desenho ao vivo
 
-1. **Área.** Ative o Radar, abra a janela do jogo e toque em **Áreas → Criar área**. Desenhe a janela inteira, incluindo cantos e detalhes fixos. Toque em **Conferir**.
-2. **Campos.** Dê um nome à área e toque em **Desenhar campo**. Marque uma região, nomeie o campo e escolha o tipo. Toque em **Usar campo** e repita para outros valores. Sem campos internos a leitura usa o recorte inteiro. Para precisão de um pixel, expanda **Ajustar moldura**.
-3. **Resultado.** Com o alvo visível, toque em **Salvar e conferir**. A sobreposição se esconde para capturar a referência e conferir os valores. Expanda **Ver recorte e OCR** para investigar erros. Use **Ver ao vivo** para acompanhar o alvo em Leitura.
+1. Em **Áreas → Criar área**, desenhe a moldura principal incluindo detalhes estáveis. Dê um nome no painel junto ao recorte. Arraste o painel pelo cabeçalho se ele cobrir alguma informação.
+2. Desenhe os campos dentro da moldura sem sair do editor. Nomeie cada um e escolha **Texto**, **Imagem** ou **Lista**. A prévia é atualizada durante o desenho. Toque em um campo para editá-lo, arraste o centro para mover ou o canto inferior direito para redimensionar.
+3. Para ligar duas listas na vertical, desenhe as duas colunas lado a lado. Na segunda, escolha **Lista → Ligar listas** e toque na primeira ou trace uma linha entre elas. A linha verde indica a ligação. Toque em **Desligar listas** para desfazer. O Radar associa valores alinhados pela altura. Uma linha sem par é omitida e não desloca os valores seguintes.
+4. Toque em **Conferir** para salvar, memorizar a moldura sem o painel e abrir **Resultado**. Confira os valores finais e use **Ver ao vivo** para acompanhar a janela em **Leitura**.
+5. Para configurar regex, listas de elementos ou campos aninhados adicionais, abra **Avançado**. Use **Usar campo** para voltar ao nível anterior. Em modelos simples, **Voltar ao desenho** reabre a edição visual. Modelos complexos abrem diretamente no editor avançado.
+
+**Exemplo:** em uma área chamada Item, desenhe uma lista para Gemas e outra para Kamas. Uma linha com 614 e 70.000 retorna `614 | 70.000`. Cada lista admite uma ligação. Para associar ícones e mais de duas colunas, use **Avançado → Tipo → Lista de elementos**.
 
 O registro no histórico é opcional. Recolher a janela pausa o processamento.
 
