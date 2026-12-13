@@ -10,6 +10,29 @@ class Locator(private val pixels: IntArray, private val width: Int, private val 
         abs((a shr 16 and 255)-(b shr 16 and 255)) +
         abs((a shr 8 and 255)-(b shr 8 and 255)) + abs((a and 255)-(b and 255))
 
+    // The values inside child fields can change while the surrounding UI stays put.
+    fun learnArea(area: Area): VisualReference? {
+        val region = area.box
+        val dynamic = if (area.grid == null) area.children.orEmpty().map { it.box } else emptyList()
+        val stable = linkedSetOf<Int>()
+        fun sample(x: Int, y: Int) {
+            if (dynamic.none { region.x+x in it.x until it.x+it.w &&
+                    region.y+y in it.y until it.y+it.h }) stable.add(y*region.w+x)
+        }
+        for (i in 0 until 32) {
+            val x = (2*i+1)*region.w/64
+            val y = (2*i+1)*region.h/64
+            val dx = minOf(2,region.w/4)
+            val dy = minOf(2,region.h/4)
+            sample(x,dy)
+            sample(x,region.h-1-dy)
+            sample(dx,y)
+            sample(region.w-1-dx,y)
+        }
+        for (i in 0 until 320) sample((2*(i%20)+1)*region.w/40,(2*(i/20)+1)*region.h/32)
+        return if (stable.size >= 24) reference(region,stable.toIntArray()) else null
+    }
+
     // Sample only the selected area. Prefer distinctive pixels for early rejection.
     fun learn(rect: Box): VisualReference? {
         val cols = minOf(20,rect.w)
@@ -19,6 +42,10 @@ class Locator(private val pixels: IntArray, private val width: Int, private val 
             val y = (2*(i/cols)+1)*rect.h/(2*rows)
             y*rect.w+x
         }
+        return reference(rect,offsets)
+    }
+
+    private fun reference(rect: Box, offsets: IntArray): VisualReference? {
         val colors = offsets.map { pixels[(rect.y+it/rect.w)*width+rect.x+it%rect.w] }
         val mean = listOf(16,8,0).sumOf { shift ->
             (colors.sumOf { it shr shift and 255 } / colors.size) shl shift
@@ -29,6 +56,21 @@ class Locator(private val pixels: IntArray, private val width: Int, private val 
         val order = ranked.indices.map { ranked[if (it%2 == 0) it/2 else ranked.lastIndex-it/2] }
         return VisualReference(rect.w,rect.h,order.map { offsets[it] }.toIntArray(),
             order.map { colors[it] }.toIntArray())
+    }
+
+    fun stillAt(ref: VisualReference, box: Box, excluded: Box?): Boolean {
+        if (box.w != ref.width || box.h != ref.height || box.x < 0 || box.y < 0 ||
+            box.x+box.w > width || box.y+box.h > height) return false
+        if (excluded != null && box.x < excluded.x+excluded.w && box.x+box.w > excluded.x &&
+            box.y < excluded.y+excluded.h && box.y+box.h > excluded.y) return false
+        val limit = 12*ref.colors.size
+        var error = 0
+        for (i in ref.offsets.indices) {
+            val offset = ref.offsets[i]
+            error += minOf(180,distance(pixels[(box.y+offset/box.w)*width + box.x+offset%box.w],ref.colors[i]))
+            if (error > limit || (i == 7 && error > 320)) return false
+        }
+        return true
     }
 
     fun find(ref: VisualReference, excluded: Box? = null): Location {

@@ -115,7 +115,7 @@ private fun Home(updates: UpdateControls, start: () -> Unit, stop: () -> Unit) {
                     Text(if (reading) "●  Leitura ativa" else "○  Leitura pausada", color = mint)
                     Text(if (!allowed) "Permita a janela flutuante e autorize a captura para começar."
                         else if (areas.isEmpty()) "Crie a primeira área no painel flutuante."
-                        else "Confira a leitura na loja e registre os valores em Treinar. Consulte o Histórico para comparar preços.")
+                        else "Confira a leitura na loja e registre os valores em Resultado. Consulte o Histórico para comparar preços.")
                     if (!reading || !floating) Button(start, Modifier.fillMaxWidth()) {
                         Text(if (reading) "Mostrar painel" else "Ativar Radar")
                     }
@@ -188,7 +188,7 @@ private fun History() {
     when {
         failed -> Text("Falha ao consultar registros. Toque em Atualizar.",color = amber)
         data == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-        data.isEmpty() -> Text(if (query.isBlank()) "Abra Treinar, permita o registro de uma área e salve a primeira leitura."
+        data.isEmpty() -> Text(if (query.isBlank()) "Abra Resultado, permita o registro de uma área e salve a primeira leitura."
             else "Nenhum registro encontrado.")
         else -> LazyColumn(state = scroll,verticalArrangement = gap,contentPadding = PaddingValues(bottom = 18.dp)) {
             items(data.take(5)) { record ->
@@ -223,7 +223,7 @@ private fun UpdateRow(updates: UpdateControls) {
 private fun Preferences(updates: UpdateControls) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("dev_config", 0) }
-    var speed by remember { mutableLongStateOf(prefs.getLong("scan_interval_ms", 500)) }
+    var speed by remember { mutableLongStateOf(prefs.getLong("scan_interval_ms", 350)) }
     fun refresh() {
         if (FloatingOverlayService.isRunning && Settings.canDrawOverlays(context))
             context.startService(Intent(context, FloatingOverlayService::class.java)
@@ -233,7 +233,7 @@ private fun Preferences(updates: UpdateControls) {
         Block {
             Text("Intervalo de leitura", color = mint)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = gap) {
-                listOf(150L, 300L, 500L, 800L, 1200L).forEach { ms ->
+                listOf(150L, 350L, 500L, 800L, 1200L).forEach { ms ->
                     FilterChip(speed == ms, {
                         speed = ms
                         prefs.edit().putLong("scan_interval_ms", ms).apply()
