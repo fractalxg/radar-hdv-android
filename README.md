@@ -104,3 +104,10 @@ Instale a primeira versão assinada e salve itens. Publique uma versão superior
 2. Desenhe um único recorte da largura da tabela, incluindo os ícones à esquerda e as duas moedas. Reserve altura para quatro linhas. Exclua o cabeçalho e o preço médio.
 3. O Radar usa os números dos ícones para associar cada lote aos preços da mesma linha. Mostra os totais em ordem de quantidade, por exemplo `×10 | 44 G | 4,797 K`. Cada captura substitui a tabela anterior.
 4. Um ícone sem número reconhecido conta como unidade. Se o OCR perder uma etiqueta, confira a quantidade em **Treinar** antes de registrar. Lotes duplicados, rótulos inválidos ou pares incompletos interrompem a leitura da tabela.
+
+## Área Receitas
+
+1. Em **Áreas → + Receitas**, toque em **Desenhar na tela**. Marque somente o painel esquerdo da janela de fabricação, do topo da faixa Nome / Nível até logo abaixo do preço médio. Exclua o título central e o painel direito.
+2. Toque em **Conferir**. Ajuste os recortes **Nome**, **Ícone do item** e **Ingredientes** se necessário. Ingredientes deve conter uma única faixa de oito posições, incluindo o espaço vazio após o último ícone. Toque em **Salvar tudo**.
+3. Em **Treinar**, confira as quantidades da esquerda para a direita. Em `5/22`, a receita pede 22. Se faltar uma linha, complete o valor final no formato `Recurso 1 × 22`, uma linha por ícone.
+4. Marque **Permitir registro · Receitas** e toque em **Registrar Receitas**. Consulte pelo nome em **Consultar registros**. Os ícones são guardados como imagem, sem identificação automática de nomes. O controle de duplicatas compara o nome e as quantidades por posição.

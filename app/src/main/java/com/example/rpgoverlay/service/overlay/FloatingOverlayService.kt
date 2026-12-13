@@ -411,6 +411,15 @@ class FloatingOverlayService : Service() {
             } else {
                 draft?.let { body.form(it) } ?: run {
                     body.action("+  Criar área",true) { newArea() }
+                    body.action("+  Receitas") {
+                        val existing = areas.find { it.name.equals("Receitas",true) }
+                        if (existing != null) edit(existing) else {
+                            ancestors.clear()
+                            draft = Area(UUID.randomUUID().toString(),"Receitas",false,
+                                Box(0,0,0,0),screen.x,screen.y,false)
+                            render()
+                        }
+                    }
                     if (areas.isEmpty()) body.caption("Dê um nome a cada informação e marque onde ela aparece na tela.")
                     areas.forEach { a ->
                         body.caption(a.name, mint,17)
@@ -806,7 +815,15 @@ class FloatingOverlayService : Service() {
                     if (rows.size > 5) action("Próxima") { load(query,offset+5) }
                 }
                 if (rows.isEmpty()) resultsView.caption("Nenhum registro encontrado.")
-                rows.take(5).forEach { resultsView.caption(it,mint) }
+                rows.take(5).forEach { record ->
+                    resultsView.caption(record.body,mint)
+                    for (bytes in listOfNotNull(record.item,record.ingredients)) {
+                        val image = ImageView(context)
+                        image.setImageBitmap(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+                        image.scaleType = ImageView.ScaleType.FIT_START
+                        resultsView.addView(image,-1,dp(60))
+                    }
+                }
             }
         }
         history.action("Buscar") {
@@ -836,16 +853,24 @@ class FloatingOverlayService : Service() {
         addView(permission,-1,-2)
         val save = action("Registrar " + root.name,true) {
             if (!permission.isChecked) return@action
+            val recipe = fields.firstOrNull { it.second.listMode == ListMode.RECIPE }?.second
+            fun bitmap(id: String?) = (results.find { it.area.id == id }?.image?.drawable
+                as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            val strip = bitmap(recipe?.id)
+            val icon = if (recipe != null) bitmap(root.outputs().firstOrNull { !it.text }?.id) else null
+            if (recipe != null && strip == null) return@action notice("Aguarde a captura dos ingredientes.")
             val data = fields.map { (path,field) ->
                 val value = samples[field.id]?.output?.text?.toString().orEmpty().trim()
                 if (value.isBlank()) return@action notice("Confira o campo " + path.ifBlank { root.name })
+                if (field.listMode == ListMode.RECIPE && !validRecipe(value))
+                    return@action notice("Confira as quantidades. Use uma linha por ícone, como Recurso 1 × 22.")
                 RecordedField(field.id,path.ifBlank { root.name },value,field.listMode != null)
             }
             dismissKeyboard()
             scope.launch {
                 try {
                     val inserted = withContext(Dispatchers.IO) {
-                        RecordStore(applicationContext).use { it.save(root,data) }
+                        RecordStore(applicationContext).use { it.save(root,data,icon?.thumbnail(160),strip?.thumbnail(800)) }
                     }
                     notice(if (inserted) "Registro salvo no aparelho." else "Esses valores já estão registrados.")
                 } catch (error: android.database.SQLException) {
@@ -881,6 +906,8 @@ class FloatingOverlayService : Service() {
                 val status = caption("Aguardando captura…")
                 results.add(ResultRow(area,image,status))
                 if (area.text) {
+                    if (area.listMode == ListMode.RECIPE)
+                        caption("Confira os ícones da esquerda para a direita. Substitua cada ? no valor final pela quantidade após a barra.",mint)
                     val entry = TrainingEntry(area,this)
                     samples[area.id] = entry
                 }
@@ -910,6 +937,8 @@ class FloatingOverlayService : Service() {
                 if (a.box.w > 0) up(true) else notice("Desenhe a área primeiro.")
             }
         }
+        if (!nested && a.name.equals("Receitas",true))
+            caption("Desenhe o painel esquerdo da barra Nome / Nível até abaixo de Preço médio. Ajuste os três recortes e salve.",mint)
         val name = input(if (nested) "Nome da subárea, ex. Preço" else "Nome da definição, ex. Mercado",a.name) {
             draft = draft?.copy(name = it)
         }
@@ -929,11 +958,16 @@ class FloatingOverlayService : Service() {
                 action("Lista",a.listMode != null) { change(a.copy(listMode = a.listMode ?: ListMode.ROWS)) }
             }
             if (a.listMode != null) {
+                val recipe = a.listMode == ListMode.RECIPE
+                action("Ingredientes de receita",recipe) {
+                    change(a.copy(listMode = if (recipe) ListMode.ROWS else ListMode.RECIPE))
+                }
                 val lots = a.listMode == ListMode.LOTS
                 action("Lotes de recurso · 1 / 10 / 100 / 1000",lots) {
                     change(a.copy(listMode = if (lots) ListMode.ROWS else ListMode.LOTS))
                 }
-                if (lots) caption("Inclua os ícones e as duas colunas de preços. Exclua cabeçalho e média. Sem número no ícone, assume 1 unidade. Confira em Treinar.")
+                if (recipe) caption("Inclua as oito posições, da esquerda para a direita, apenas na faixa de ícones. Em 5/22, a quantidade necessária é 22.")
+                else if (lots) caption("Inclua os ícones e as duas colunas de preços. Exclua cabeçalho e média. Sem número no ícone, assume 1 unidade. Confira em Treinar.")
                 else caption("Enquadre a lista visível. Para preços, centralize a divisória entre os valores e exclua ícones e média.")
                 caption("A regex é aplicada linha por linha.",mint)
             }
@@ -1032,7 +1066,11 @@ class FloatingOverlayService : Service() {
                         val adjusted = target.reframe(clipped)
                         save(areas.map { if (it.id == adjusted.id) adjusted else it })
                         learningId = adjusted.id
-                    } else draft = a.reframe(clipped.inside(boundary))
+                    } else {
+                        val adjusted = a.reframe(clipped.inside(boundary))
+                        draft = if (ancestors.isEmpty() && a.box.w == 0 && a.name.equals("Receitas",true))
+                            adjusted.recipeLayout() else adjusted
+                    }
                     removeEditor()
                     render()
                 }
@@ -1344,21 +1382,25 @@ class FloatingOverlayService : Service() {
                             if (cut === frame) frame.copy(Bitmap.Config.ARGB_8888,false) else cut
                         }
                         val lots = area.text && area.listMode == ListMode.LOTS
-                        val source = if (lots && crop.width < 900 && crop.height < 1000)
+                        val recipe = if (area.text && area.listMode == ListMode.RECIPE)
+                            withContext(Dispatchers.Default) { crop.recipeLabels() } else null
+                        val source = recipe?.first ?: if (lots && crop.width < 900 && crop.height < 1000)
                             withContext(Dispatchers.Default) {
                                 Bitmap.createScaledBitmap(crop,crop.width*2,crop.height*2,true)
                             } else crop
                         val recognized = if (area.text) manager.read(source) else null
                         if (current != revision || selecting) break
                         val mode = area.listMode
-                        val raw = if (mode != null && recognized != null && (training || reading || lots)) {
-                            val page = if (lots) recognized.lots(source.width)
+                        val raw = if (mode != null && recognized != null && (training || reading || lots || recipe != null)) {
+                            val page = if (recipe != null) recognized.recipeRows(recipe.second)
+                                else if (lots) recognized.lots(source.width)
                                 else recognized.rows(crop.width,crop.height)
                             pages[area.id] = page
                             page.joinToString("\n")
                         } else recognized?.text.orEmpty()
                         rawValues[area.id] = raw
-                        if (reading && area.text && raw.isNotBlank()) {
+                        if (reading && area.text && raw.isNotBlank() &&
+                            (recipe == null || raw.lines().any { !it.endsWith("?") })) {
                             values[area.id] = trainingStore.evaluate(area,raw).finalValue.orEmpty()
                         }
                         val text = when {
