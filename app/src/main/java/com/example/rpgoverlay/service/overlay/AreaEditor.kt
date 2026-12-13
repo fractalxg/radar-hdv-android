@@ -5,12 +5,13 @@ import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
 import com.example.rpgoverlay.domain.Box
+import com.example.rpgoverlay.domain.ElementGrid
 import com.example.rpgoverlay.domain.inside
 import kotlin.math.abs
 
 /** Only installed while drawing. Coordinates are stored in display pixels. */
 internal class AreaEditor(context: Context, initial: Box?, private val limit: Box?,
-                          val changed: (Box) -> Unit) : View(context) {
+                          private val grid: ElementGrid?, val changed: (Box) -> Unit) : View(context) {
     private val density = resources.displayMetrics.density
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
     private val origin = IntArray(2)
@@ -41,6 +42,14 @@ internal class AreaEditor(context: Context, initial: Box?, private val limit: Bo
         brush.strokeWidth = 2*density
         brush.color = 0xFF62F3C6.toInt()
         canvas.drawRect(r, brush)
+        grid?.let { layout ->
+            brush.strokeWidth = density
+            for (i in 1 until layout.count) {
+                val cell = layout.cell(b,i)
+                if (layout.horizontal) canvas.drawLine(cell.x.toFloat(),r.top,cell.x.toFloat(),r.bottom,brush)
+                else canvas.drawLine(r.left,cell.y.toFloat(),r.right,cell.y.toFloat(),brush)
+            }
+        }
         brush.style = Paint.Style.FILL
         for (x in listOf(r.left, r.right)) for (y in listOf(r.top,r.bottom))
             canvas.drawCircle(x,y,6*density,brush)

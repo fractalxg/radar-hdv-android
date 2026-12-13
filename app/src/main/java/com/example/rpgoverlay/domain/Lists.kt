@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 enum class ListMode {
     @com.google.gson.annotations.SerializedName(value = "ROWS", alternate = ["PRICES"])
-    ROWS, LOTS, RECIPE
+    ROWS, LOTS, RECIPE, ELEMENTS
 }
 
 fun Area.withoutRule(id: String): Area = copy(

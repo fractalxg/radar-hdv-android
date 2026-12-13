@@ -53,7 +53,7 @@ class FloatingOverlayService : Service() {
     private var draft: Area? = null
     private val ancestors = mutableListOf<Area>()
     private var selecting = false
-    private val boundary get() = ancestors.lastOrNull()?.box ?: Box(0,0,screen.x,screen.y)
+    private val boundary get() = ancestors.lastOrNull()?.fieldBounds() ?: Box(0,0,screen.x,screen.y)
     private enum class Tab { AREAS, READ, TRAIN, SETTINGS }
     private var tab = Tab.AREAS
     private val reading get() = tab == Tab.READ
@@ -379,6 +379,24 @@ class FloatingOverlayService : Service() {
                 body.trainingPage()
                 snapshot = results.isNotEmpty()
             } else if (reading) {
+                if (areas.none { it.id == focusArea }) focusArea = null
+                if (areas.size > 1) {
+                    val strip = HorizontalScrollView(this)
+                    val choices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    strip.addView(choices)
+                    body.addView(strip,-1,-2)
+                    fun choice(label: String, id: String?) {
+                        val button = choices.action(label,focusArea == id) {
+                            focusArea = id
+                            render()
+                        }
+                        button.layoutParams = LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(2),0,dp(2),0) }
+                        button.setPadding(dp(14),dp(6),dp(14),dp(6))
+                        if (focusArea == id) strip.post { strip.scrollTo(button.left,0) }
+                    }
+                    choice("Todas",null)
+                    areas.forEach { choice(it.name,it.id) }
+                }
                 if (areas.any { it.hasList() }) body.action("Novo item · limpar todas as listas") {
                     collections.clear()
                     render()
@@ -387,7 +405,7 @@ class FloatingOverlayService : Service() {
                     body.caption("Salve uma área para iniciar a leitura.")
                     body.action("Criar área",true) { tab = Tab.AREAS; newArea() }
                 } else {
-                    areas.forEach { a ->
+                    areas.filter { focusArea == null || it.id == focusArea }.forEach { a ->
                         body.caption(a.name, mint, 17)
                         if (a.matches(screen.x,screen.y)) {
                             val fields = a.reframe(a.bounds(screen.x,screen.y),screen.x,screen.y).namedOutputs()
@@ -404,22 +422,16 @@ class FloatingOverlayService : Service() {
                                 content.preview(field)
                             }
                             readGroups[a.id] = ReadGroup(a,status,content,results.drop(start))
-                            body.action("Calibrar") { edit(a) }
+                            body.row().apply {
+                                action("Calibrar") { edit(a) }
+                                action("Treinar · " + a.name) { openTraining = a.id; show(Tab.TRAIN) }
+                            }
                         } else body.caption("Gire a tela para a orientação original.",peach)
                     }
                 }
             } else {
                 draft?.let { body.form(it) } ?: run {
                     body.action("+  Criar área",true) { newArea() }
-                    body.action("+  Receitas") {
-                        val existing = areas.find { it.name.equals("Receitas",true) }
-                        if (existing != null) edit(existing) else {
-                            ancestors.clear()
-                            draft = Area(UUID.randomUUID().toString(),"Receitas",false,
-                                Box(0,0,0,0),screen.x,screen.y,false)
-                            render()
-                        }
-                    }
                     if (areas.isEmpty()) body.caption("Dê um nome a cada informação e marque onde ela aparece na tela.")
                     areas.forEach { a ->
                         body.caption(a.name, mint,17)
@@ -502,6 +514,7 @@ class FloatingOverlayService : Service() {
         var root = draft ?: return
         if (root.box.w == 0) return notice("Desenhe a área primeiro.")
         for (parent in ancestors.asReversed()) root = parent.withChild(root)
+        root.elementError()?.let { return notice(it) }
         val key = root.name.trim()
         if (key.isEmpty()) {
             ancestors.clear()
@@ -515,6 +528,7 @@ class FloatingOverlayService : Service() {
         ancestors.clear()
         draft = null
         paused = false
+        if (focusArea != null) focusArea = root.id
         tab = Tab.READ
         render()
     }
@@ -725,7 +739,7 @@ class FloatingOverlayService : Service() {
     }
 
     private suspend fun locate(frame: Bitmap, excluded: Box?, current: Int): Map<String,Area>? {
-        val roots = areas.filter { it.matches(frame.width,frame.height) }
+        val roots = areas.filter { it.matches(frame.width,frame.height) && (!reading || it.id in readGroups) }
         val learn = if (excluded == null && training) learningId else null
         val targets = roots.filter { !it.fixedList() && (it.id == learn || references[it.id] != null) }
         if (targets.isEmpty()) {
@@ -853,15 +867,17 @@ class FloatingOverlayService : Service() {
         addView(permission,-1,-2)
         val save = action("Registrar " + root.name,true) {
             if (!permission.isChecked) return@action
-            val recipe = fields.firstOrNull { it.second.listMode == ListMode.RECIPE }?.second
+            val recipe = fields.firstOrNull { it.second.listMode == ListMode.RECIPE || it.second.grid != null }?.second
             fun bitmap(id: String?) = (results.find { it.area.id == id }?.image?.drawable
                 as? android.graphics.drawable.BitmapDrawable)?.bitmap
             val strip = bitmap(recipe?.id)
             val icon = if (recipe != null) bitmap(root.outputs().firstOrNull { !it.text }?.id) else null
-            if (recipe != null && strip == null) return@action notice("Aguarde a captura dos ingredientes.")
+            if (recipe != null && strip == null) return@action notice("Aguarde a captura da lista.")
             val data = fields.map { (path,field) ->
                 val value = samples[field.id]?.output?.text?.toString().orEmpty().trim()
                 if (value.isBlank()) return@action notice("Confira o campo " + path.ifBlank { root.name })
+                if (field.grid != null && value.contains("= ?"))
+                    return@action notice("Confira os campos com ? antes de registrar.")
                 if (field.listMode == ListMode.RECIPE && !validRecipe(value))
                     return@action notice("Confira as quantidades. Use uma linha por ícone, como Recurso 1 × 22.")
                 RecordedField(field.id,path.ifBlank { root.name },value,field.listMode != null)
@@ -885,35 +901,62 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    private var focusArea: String? = null
+    private var openTraining: String? = null
+
     private fun LinearLayout.trainingPage() {
         historyPanel()
-        caption("Prévia do banco",mint,17)
-        caption("A captura fica fixa. Edite o OCR para simular uma entrada ou o valor final para corrigir. Registrar salva os valores finais de texto no aparelho. Confira as listas antes de salvar.")
+        caption("Selecione uma área",mint,15)
         val compatible = areas.filter { it.matches(screen.x,screen.y) }
         if (compatible.isEmpty()) {
             caption("Salve uma área nesta orientação para começar.",peach)
             return
         }
-        caption("Memorizar salva uma amostra de cores no aparelho. O tamanho deve permanecer igual.",gray)
-        for (root in compatible) {
-            caption(root.name,mint,17)
-            locationControls(root)
-            val fields = root.reframe(root.bounds(screen.x,screen.y),screen.x,screen.y).namedOutputs()
-            for ((path,area) in fields) {
-                if (path.isNotEmpty()) caption(path,Color.WHITE,15)
-                val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-                addView(image,-1,dp(if (area.text) 52 else 100))
-                val status = caption("Aguardando captura…")
-                results.add(ResultRow(area,image,status))
-                if (area.text) {
-                    if (area.listMode == ListMode.RECIPE)
-                        caption("Confira os ícones da esquerda para a direita. Substitua cada ? no valor final pela quantidade após a barra.",mint)
-                    val entry = TrainingEntry(area,this)
-                    samples[area.id] = entry
+        val sections = mutableMapOf<String,LinearLayout>()
+        val buttons = mutableMapOf<String,TextView>()
+        fun refreshSections() {
+            for (area in compatible) {
+                val active = openTraining == area.id
+                sections[area.id]?.visibility = if (active) View.VISIBLE else View.GONE
+                buttons[area.id]?.apply {
+                    text = area.name + if (active) "  ▴" else "  ▾"
+                    setTextColor(if (active) ink else Color.WHITE)
+                    background = this@FloatingOverlayService.background(if (active) mint else slate,12)
                 }
             }
-            recordControls(root)
         }
+        for (root in compatible) {
+            buttons[root.id] = action(root.name) {
+                dismissKeyboard()
+                openTraining = if (openTraining == root.id) null else root.id
+                refreshSections()
+            }
+        }
+        for (root in compatible) {
+            val section = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            sections[root.id] = section
+            addView(section,-1,-2)
+            section.apply {
+                locationControls(root)
+                val fields = root.reframe(root.bounds(screen.x,screen.y),screen.x,screen.y).namedOutputs()
+                for ((path,area) in fields) {
+                    if (path.isNotEmpty()) caption(path,Color.WHITE,15)
+                    val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                    addView(image,-1,dp(if (area.text) 52 else 100))
+                    val status = caption("Aguardando captura…")
+                    results.add(ResultRow(area,image,status))
+                    if (area.text) {
+                        if (area.grid != null) caption("Uma linha por elemento. Confira os campos com ? e os identificadores repetidos.",mint)
+                        if (area.listMode == ListMode.RECIPE)
+                            caption("Confira os ícones da esquerda para a direita. Substitua cada ? no valor final pela quantidade após a barra.",mint)
+                        val entry = TrainingEntry(area,this)
+                        samples[area.id] = entry
+                    }
+                }
+                recordControls(root)
+            }
+        }
+        refreshSections()
         if (samples.isNotEmpty()) {
             caption("As correções valem para este campo, regex e texto exato.")
             action("Testar novamente com as mesmas entradas") {
@@ -937,48 +980,68 @@ class FloatingOverlayService : Service() {
                 if (a.box.w > 0) up(true) else notice("Desenhe a área primeiro.")
             }
         }
-        if (!nested && a.name.equals("Receitas",true))
-            caption("Desenhe o painel esquerdo da barra Nome / Nível até abaixo de Preço médio. Ajuste os três recortes e salve.",mint)
         val name = input(if (nested) "Nome da subárea, ex. Preço" else "Nome da definição, ex. Mercado",a.name) {
             draft = draft?.copy(name = it)
         }
         fun change(value: Area) {
-            draft = if (value.box == a.box) value
+            draft = if (value.box == a.box) value.copy(fallback=draft?.fallback)
                 else value.reframe(value.box.inside(boundary))
             draft = draft?.copy(name = name.text.toString())
             render(keepPosition = true)
         }
-        row().apply {
-            action("Texto OCR",a.text) { change(a.copy(text = true)) }
-            action("Imagem",!a.text) { change(a.copy(text = false)) }
-        }
-        if (a.text) {
+        val inElement = ancestors.lastOrNull()?.grid != null
+        val grid = a.grid
+        if (grid == null || a.children.isNullOrEmpty()) {
             row().apply {
-                action("Simples",a.listMode == null) { change(a.copy(listMode = null)) }
-                action("Lista",a.listMode != null) { change(a.copy(listMode = a.listMode ?: ListMode.ROWS)) }
+                action("Texto OCR",a.text && grid == null) {
+                    change(a.copy(text=true,grid=null,listMode=if (grid == null) a.listMode else null))
+                }
+                action("Imagem",!a.text) { change(a.copy(text=false,grid=null,listMode=null)) }
             }
-            if (a.listMode != null) {
-                val recipe = a.listMode == ListMode.RECIPE
-                action("Ingredientes de receita",recipe) {
-                    change(a.copy(listMode = if (recipe) ListMode.ROWS else ListMode.RECIPE))
+        }
+        if (!inElement && grid == null && a.children.isNullOrEmpty()) {
+            action("Lista de elementos") { change(a.configure(ElementGrid())) }
+        }
+        if (grid != null) {
+            caption("Lista de elementos · desenhe a faixa inteira, incluindo os espaços vazios. Configure as posições antes dos campos.",mint)
+            row().apply {
+                action("Vertical",!grid.horizontal) { change(a.configure(grid.copy(horizontal=false))) }
+                action("Horizontal",grid.horizontal) { change(a.configure(grid.copy(horizontal=true))) }
+            }
+            row().apply {
+                action("−") { change(a.configure(grid.copy(count=maxOf(1,grid.count-1)))) }
+                caption("${grid.count} posições",mint).layoutParams = LinearLayout.LayoutParams(0,-2,2f)
+                action("+") { change(a.configure(grid.copy(count=minOf(24,grid.count+1)))) }
+            }
+            if (a.box.w > 0) {
+                val first = a.fieldBounds()
+                caption("Primeiro elemento · ${first.w} × ${first.h} px. Desenhe cada campo nele. Escolha um identificador único.")
+            }
+        } else if (a.text) {
+            if (!inElement) {
+                row().apply {
+                    action("Simples",a.listMode == null) { change(a.copy(listMode = null)) }
+                    action("Lista",a.listMode != null) { change(a.copy(listMode = ListMode.ROWS)) }
                 }
-                val lots = a.listMode == ListMode.LOTS
-                action("Lotes de recurso · 1 / 10 / 100 / 1000",lots) {
-                    change(a.copy(listMode = if (lots) ListMode.ROWS else ListMode.LOTS))
+                if (a.listMode == ListMode.RECIPE || a.listMode == ListMode.LOTS)
+                    caption("Modo anterior preservado. Crie outra lista de elementos para configurar seus próprios campos.",peach)
+            } else {
+                input("Valor padrão se o OCR ficar vazio",a.fallback.orEmpty()) {
+                    draft = draft?.copy(fallback=it.trim().ifBlank { null })
                 }
-                if (recipe) caption("Inclua as oito posições, da esquerda para a direita, apenas na faixa de ícones. Em 5/22, a quantidade necessária é 22.")
-                else if (lots) caption("Inclua os ícones e as duas colunas de preços. Exclua cabeçalho e média. Sem número no ícone, assume 1 unidade. Confira em Treinar.")
-                else caption("Enquadre a lista visível. Para preços, centralize a divisória entre os valores e exclua ícones e média.")
-                caption("A regex é aplicada linha por linha.",mint)
             }
             rulePicker(a)
-            if (!a.children.isNullOrEmpty()) caption("A leitura usa as regex dos campos finais. Para filtrar um campo interno, edite a subárea.")
         }
         val b = a.box
         action("Desenhar na tela",b.w == 0) { drawArea() }
         if (b.w > 0) {
-            action("+  Criar subárea") { addChild() }
+            if (!inElement) action(if (grid == null) "+  Criar subárea" else "+ Campo do primeiro elemento") {
+                if (a.fieldBounds().w < 8 || a.fieldBounds().h < 8) notice("Amplie o elemento.") else addChild()
+            }
             a.children.orEmpty().forEachIndexed { index, child ->
+                if (grid != null) action("Identificador · " + child.name,grid.key == child.id) {
+                    change(a.copy(grid=grid.copy(key=child.id)))
+                }
                 val line = row()
                 line.action("Editar · " + child.name.ifBlank { "Campo " + (index+1) }) { enter(child) }
                 line.action(if (deleting == child.id) "Confirmar" else "Remover") {
@@ -991,7 +1054,7 @@ class FloatingOverlayService : Service() {
                     }
                 }
             }
-            if (!a.children.isNullOrEmpty()) caption("Somente os campos internos serão retornados.",peach)
+            if (grid == null && !a.children.isNullOrEmpty()) caption("Somente os campos internos serão retornados.",peach)
             caption("X " + b.x + "   Y " + b.y + "      " + b.w + " × " + b.h + " px", mint)
             fun adjust(x: Int = 0, y: Int = 0, w: Int = 0, h: Int = 0) {
                 val maxW = boundary.x+boundary.w-b.x
@@ -1026,7 +1089,7 @@ class FloatingOverlayService : Service() {
         val a = target ?: draft ?: return
         var selection = a.box.takeIf { it.w > 0 }
         val dimensions = TextView(this)
-        val layer = AreaEditor(this,selection,if (target != null) null else ancestors.lastOrNull()?.box) {
+        val layer = AreaEditor(this,selection,if (target != null) null else ancestors.lastOrNull()?.fieldBounds(),a.grid) {
             selection = it
             dimensions.text = "⠿   " + it.w + " × " + it.h + " px"
         }
@@ -1068,8 +1131,7 @@ class FloatingOverlayService : Service() {
                         learningId = adjusted.id
                     } else {
                         val adjusted = a.reframe(clipped.inside(boundary))
-                        draft = if (ancestors.isEmpty() && a.box.w == 0 && a.name.equals("Receitas",true))
-                            adjusted.recipeLayout() else adjusted
+                        draft = adjusted
                     }
                     removeEditor()
                     render()
@@ -1221,7 +1283,14 @@ class FloatingOverlayService : Service() {
                     if (!dragging && kotlin.math.abs(event.y-startY) > slop) return@setOnTouchListener true
                     val selection = recognition.selection(anchor,end,row.area.box)
                     if (selection != null) label.post {
-                        if (row in results && editor == null && isRunning) addChild(selection)
+                        if (row in results && editor == null && isRunning) {
+                            if (ancestors.lastOrNull()?.grid != null)
+                                run {
+                                    draft = draft?.copy(box=selection.inside(boundary))
+                                    drawArea()
+                                }
+                            else addChild(selection)
+                        }
                     }
                     return@setOnTouchListener true
                 }
@@ -1388,10 +1457,12 @@ class FloatingOverlayService : Service() {
                             withContext(Dispatchers.Default) {
                                 Bitmap.createScaledBitmap(crop,crop.width*2,crop.height*2,true)
                             } else crop
-                        val recognized = if (area.text) manager.read(source) else null
+                        val elements = if (area.grid != null)
+                            readElements(area,crop,trainingStore) { manager.read(it) } else null
+                        val recognized = if (area.text && elements == null) manager.read(source) else null
                         if (current != revision || selecting) break
                         val mode = area.listMode
-                        val raw = if (mode != null && recognized != null && (training || reading || lots || recipe != null)) {
+                        val raw = elements ?: if (mode != null && recognized != null && (training || reading || lots || recipe != null)) {
                             val page = if (recipe != null) recognized.recipeRows(recipe.second)
                                 else if (lots) recognized.lots(source.width)
                                 else recognized.rows(crop.width,crop.height)
@@ -1408,6 +1479,8 @@ class FloatingOverlayService : Service() {
                             training -> "OCR original ou exemplo"
                             lots && raw.isBlank() -> "Confira as três colunas e os números dos lotes."
                             raw.isBlank() -> "Nenhum texto reconhecido"
+                            reading && area.grid != null && values[area.id].orEmpty().contains("= ?") ->
+                                "Confira os campos com ? em Treinar\n" + values[area.id].orEmpty()
                             reading -> values[area.id].orEmpty()
                             else -> raw
                         }

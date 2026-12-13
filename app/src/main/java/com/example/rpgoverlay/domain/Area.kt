@@ -27,7 +27,8 @@ data class Box(val x: Int, val y: Int, val w: Int, val h: Int) {
 }
 
 data class Area(val id: String, val name: String, val text: Boolean, val box: Box,
-                val width: Int, val height: Int, val square: Boolean, val children: List<Area>? = null, val ruleId: String? = null, val listMode: ListMode? = null) {
+                val width: Int, val height: Int, val square: Boolean, val children: List<Area>? = null, val ruleId: String? = null, val listMode: ListMode? = null,
+                val grid: ElementGrid? = null, val fallback: String? = null) {
     fun matches(w: Int, h: Int) = (width > height) == (w > h)
     fun bounds(w: Int, h: Int): Box {
         val scaled = box.scale(width, height, w, h)
@@ -62,7 +63,7 @@ fun Area.withChild(child: Area): Area {
 }
 
 fun Area.outputs(): List<Area> =
-    if (children.isNullOrEmpty()) listOf(this) else children.flatMap { it.outputs() }
+    if (grid != null || children.isNullOrEmpty()) listOf(this) else children.flatMap { it.outputs() }
 
 data class Word(val start: Int, val end: Int, val box: Box)
 
@@ -91,7 +92,7 @@ fun Area.guides(depth: Int = 0, index: Int = 0): List<Guide> = buildList {
 }
 
 fun Area.namedOutputs(prefix: String = ""): List<Pair<String, Area>> {
-    if (children.isNullOrEmpty()) return listOf(prefix to this)
+    if (grid != null || children.isNullOrEmpty()) return listOf(prefix to this)
     return children.flatMapIndexed { index, child ->
         val label = child.name.ifBlank { "Campo " + (index+1) }
         child.namedOutputs(if (prefix.isEmpty()) label else "$prefix › $label")

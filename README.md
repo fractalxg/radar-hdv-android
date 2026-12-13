@@ -4,8 +4,8 @@ Leitor flutuante de regiões da tela para Android. Cada identificação tem nome
 
 ## Teste de calibração
 
-1. Toque em **Abrir painel flutuante** e autorize sobreposição e captura da tela inteira. Não mostre dados privados durante a captura.
-2. Volte ao jogo ou à tela de teste e abra **Áreas → Criar área**. Informe um nome único, por exemplo Preço. Escolha **Texto OCR** ou **Imagem**.
+1. Toque em **Ativar Radar** e autorize sobreposição e captura da tela inteira. Não mostre dados privados durante a captura.
+2. Volte ao jogo ou à tela de teste e abra **Áreas → Criar área**. Informe um nome único, por exemplo Preço. Escolha **Texto OCR**, **Imagem** ou **Lista de elementos**.
 3. Toque em **Desenhar na tela** e arraste na diagonal. Arraste o centro para mover e os cantos para redimensionar. O cabeçalho do painel também pode ser arrastado. Durante o desenho, os toques ficam no editor até conferir ou cancelar.
 4. Toque em **Conferir**. Veja o recorte e, para texto, a transcrição. Use as setas para mover um pixel e os controles de largura e altura para refinar. Se a janela cobrir o alvo, toque em **Conferir sem painel** para uma prévia fixa. Volte ao vivo para retomar as leituras.
 5. Para escolher o retorno, toque em uma palavra reconhecida ou arraste na horizontal pelo trecho. Para rolar, deslize na vertical pelo espaço entre as linhas ou pela margem direita. A borda verde mostra a seleção na tela. A laranja delimita a área de origem. Ajuste pelos cantos ou pelo centro e toque em **Conferir**. O app guarda a posição para ler o conteúdo que aparecer ali, mesmo que o valor mude.
@@ -75,7 +75,7 @@ O workflow android-release valida a tag e calcula versionCode como 1 + major × 
 
 ## Teste de atualização
 
-Instale a primeira versão assinada e salve itens. Publique uma versão superior com a mesma chave. Confira o aviso, o botão na tela inicial e a verificação em **Configurações → Atualizações**. Teste também com notificações desativadas. Interrompa o download e negue a permissão de instalação para conferir as novas tentativas. Autorize a instalação e confirme no Android. Verifique a nova versão, a remoção do aviso e a preservação do catálogo.
+Instale a primeira versão assinada e salve itens. Publique uma versão superior com a mesma chave. Confira o aviso, o botão na tela inicial e a verificação em **Ajustes → Atualizações**. Teste também com notificações desativadas. Interrompa o download e negue a permissão de instalação para conferir as novas tentativas. Autorize a instalação e confirme no Android. Verifique a nova versão, a remoção do aviso e a preservação do catálogo.
 
 ## Listas roláveis e filtros
 
@@ -89,8 +89,8 @@ Instale a primeira versão assinada e salve itens. Publique uma versão superior
 
 - **Lista** reconhece as duas colunas numéricas e também as linhas de características. As antigas áreas de preços passam a usar Lista. A coleta tolera espaços diferentes em intervalos como `4a 5` e `4 a 5`. Toque no contador para abrir a coleta em um painel rolável de altura fixa.
 - Em **Treinar**, confira os campos, marque **Permitir registro** na área desejada e toque em **Registrar**. A autorização fica salva por área. Troque de item usando **Novo item** em Leitura para começar outra coleta.
-- O histórico SQLite no aparelho guarda os textos finais com data e hora. Imagens ficam apenas na prévia. A comparação usa os campos da mesma definição, ignora maiúsculas e ordem das linhas de listas e preserva a quantidade de ofertas iguais. Valores ou quantidades diferentes geram novos registros.
-- Abra **Treinar → Consultar registros** para pesquisar por nome, característica ou preço. A consulta inclui áreas apagadas e mostra cinco resultados por página.
+- O histórico SQLite no aparelho guarda os textos finais com data e hora. Para listas de elementos, o primeiro recorte da lista também fica salvo como miniatura. A comparação usa os campos da mesma definição, ignora maiúsculas e ordem das linhas de listas e preserva a quantidade de ofertas iguais. Valores ou quantidades diferentes geram novos registros.
+- Abra **Histórico** no app ou **Treinar → Consultar registros** na sobreposição para pesquisar por nome, característica ou preço. A consulta inclui áreas apagadas e mostra cinco resultados por página.
 
 ## Área inativa e troca de item
 
@@ -98,16 +98,26 @@ Instale a primeira versão assinada e salve itens. Publique uma versão superior
 - Use uma subárea de texto simples chamada **Nome** dentro de Item. Duas leituras completas com um nome novo reiniciam as listas dessa definição. Para outra oferta com o mesmo nome ou definições sem Nome, toque em **Novo item**.
 - Role em qualquer direção mantendo linhas em comum. Treinar reaproveita a lista quando a página visível pertence à coleta e a identidade confere. Confira os valores antes de registrar.
 
-## Preços de recursos por lote
+## Lista de elementos
 
-1. Em **Recurso**, mantenha **Nome** como texto simples. Crie uma subárea **Ofertas** e escolha **Texto OCR → Lista → Lotes de recurso**.
-2. Desenhe um único recorte da largura da tabela, incluindo os ícones à esquerda e as duas moedas. Reserve altura para quatro linhas. Exclua o cabeçalho e o preço médio.
-3. O Radar usa os números dos ícones para associar cada lote aos preços da mesma linha. Mostra os totais em ordem de quantidade, por exemplo `×10 | 44 G | 4,797 K`. Cada captura substitui a tabela anterior.
-4. Um ícone sem número reconhecido conta como unidade. Se o OCR perder uma etiqueta, confira a quantidade em **Treinar** antes de registrar. Lotes duplicados, rótulos inválidos ou pares incompletos interrompem a leitura da tabela.
+1. Em **Áreas → Criar área**, nomeie a definição como quiser. Para associar uma lista ao nome do produto, desenhe o painel inteiro, crie a subárea de texto **Nome** e outra subárea para a lista. Também é possível usar a lista diretamente como área principal.
+2. Escolha **Lista de elementos**, orientação e número de posições visíveis (1 a 24). Desenhe a faixa inteira. Alinhe as divisórias a elementos de tamanho uniforme, incluindo espaços vazios e a distância entre itens.
+3. Use **Campo do primeiro elemento** para desenhar cada imagem ou texto dentro da primeira posição. Os campos podem se sobrepor. Em texto, configure a regex e, se necessário, um valor padrão para OCR vazio. Um campo com texto que falha na regex exige revisão.
+4. Volte mantendo o campo, escolha o identificador e salve tudo. A lista é lida novamente a cada captura. Posições sem texto e sem contraste visual suficiente são ignoradas. Um identificador repetido ou valor ausente aparece como `?` para correção em **Treinar**.
+5. Em **Treinar**, toque no nome da área para abrir ou recolher os campos. Confira os resultados antes de registrar. O código de imagem é uma assinatura visual aproximada do recorte. Mudanças de escala, fundo e texto sobreposto podem alterá-lo. A associação automática a nomes de recursos fica para uma etapa futura.
 
-## Área Receitas
+### Exemplo vertical de ofertas
 
-1. Em **Áreas → + Receitas**, toque em **Desenhar na tela**. Marque somente o painel esquerdo da janela de fabricação, do topo da faixa Nome / Nível até logo abaixo do preço médio. Exclua o título central e o painel direito.
-2. Toque em **Conferir**. Ajuste os recortes **Nome**, **Ícone do item** e **Ingredientes** se necessário. Ingredientes deve conter uma única faixa de oito posições, incluindo o espaço vazio após o último ícone. Toque em **Salvar tudo**.
-3. Em **Treinar**, confira as quantidades da esquerda para a direita. Em `5/22`, a receita pede 22. Se faltar uma linha, complete o valor final no formato `Recurso 1 × 22`, uma linha por ícone.
-4. Marque **Permitir registro · Receitas** e toque em **Registrar Receitas**. Consulte pelo nome em **Consultar registros**. Os ícones são guardados como imagem, sem identificação automática de nomes. O controle de duplicatas compara o nome e as quantidades por posição.
+Crie **Recurso → Ofertas**, vertical com quatro posições. Inclua as quatro linhas, sem cabeçalho nem preço médio. Desenhe **Quantidade** no número sobre o ícone, **Gemas** e **Kamas** nas colunas correspondentes. Selecione Quantidade como identificador, use padrão `1` e confira a prévia quando o número estiver pouco legível. Cada linha associa os valores à sua quantidade mesmo que a ordem mude.
+
+### Exemplo horizontal de receita
+
+Crie **Receitas → Ingredientes**, horizontal com oito posições. Inclua toda a faixa de ícones. Desenhe **Ícone** evitando o texto sobreposto e escolha-o como identificador. Desenhe **Quantidade** sobre a fração e use a regex `/\s*([0-9]+)` para extrair 22 de 5/22.
+
+As áreas antigas com leitura de lotes ou ingredientes continuam funcionando. Para experimentar a lista configurável sem alterar o modelo anterior, crie uma nova definição.
+
+## Atalhos para usar na loja
+
+- Use **Ativar Radar** para iniciar a captura. Em **Leitura**, selecione uma área na faixa de nomes para executar o OCR apenas nela ou volte a **Todas**. O atalho **Treinar** dessa área abre os campos correspondentes.
+- Em **Treinar**, os nomes ficam no topo. Abrir outro grupo recolhe o anterior e mantém as edições na captura atual.
+- Abra **Histórico** sem iniciar a captura. Pesquise por nome, preço ou área. Use **Atualizar** após um novo registro. O **Catálogo** anterior continua disponível separadamente.

@@ -26,6 +26,8 @@ import com.example.rpgoverlay.service.capture.ScreenCaptureService
 import com.example.rpgoverlay.service.overlay.FloatingOverlayService
 import com.google.gson.Gson
 import com.example.rpgoverlay.service.overlay.AreaStore
+import com.example.rpgoverlay.service.overlay.RecordStore
+import com.example.rpgoverlay.service.overlay.SavedRecord
 import com.example.rpgoverlay.domain.outputs
 import kotlinx.coroutines.*
 import java.io.File
@@ -44,7 +46,7 @@ internal fun Radar(db: AppDatabase, notification: Long, start: () -> Unit, stop:
     var page by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
     val detail = records.find { it.id == selected }
-    val pages = listOf("Início", "Catálogo", "Configurações")
+    val pages = listOf("Início", "Histórico", "Catálogo", "Ajustes")
     BackHandler(page != 0 || selected != null) {
         if (selected != null) selected = null else page = 0
     }
@@ -56,7 +58,7 @@ internal fun Radar(db: AppDatabase, notification: Long, start: () -> Unit, stop:
             NavigationBar(containerColor = panel) {
                 pages.forEachIndexed { index, name ->
                     NavigationBarItem(page == index, { page = index; selected = null },
-                        icon = { Text(listOf("◎", "▤", "⚙")[index], fontSize = 22.sp) },
+                        icon = { Text(listOf("◎", "◷", "▤", "⚙")[index], fontSize = 22.sp) },
                         label = { Text(name, fontSize = 11.sp, maxLines = 1) })
                 }
             }
@@ -69,11 +71,12 @@ internal fun Radar(db: AppDatabase, notification: Long, start: () -> Unit, stop:
                     TextButton({ selected = null }) { Text("←  Catálogo") }
                     Details(db, detail) { selected = null }
                 } else {
-                    Text(listOf("Minhas áreas", "Catálogo", "Configurações")[page],
+                    Text(listOf("Minhas áreas", "Histórico", "Catálogo", "Ajustes")[page],
                         style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                     when (page) {
                         0 -> Home(updates, start, stop)
-                        1 -> Catalog(db, records) { selected = it }
+                        1 -> History()
+                        2 -> Catalog(db, records) { selected = it }
                         else -> Preferences(updates)
                     }
                 }
@@ -111,9 +114,10 @@ private fun Home(updates: UpdateControls, start: () -> Unit, stop: () -> Unit) {
                 Block {
                     Text(if (reading) "●  Leitura ativa" else "○  Leitura pausada", color = mint)
                     Text(if (!allowed) "Permita a janela flutuante e autorize a captura para começar."
-                        else "Em Áreas, dê um nome ao recorte, escolha texto ou imagem e desenhe sobre a tela. Confira antes de salvar.")
+                        else if (areas.isEmpty()) "Crie a primeira área no painel flutuante."
+                        else "Confira a leitura na loja e registre os valores em Treinar. Consulte o Histórico para comparar preços.")
                     if (!reading || !floating) Button(start, Modifier.fillMaxWidth()) {
-                        Text(if (reading) "Mostrar painel" else "Abrir painel flutuante")
+                        Text(if (reading) "Mostrar painel" else "Ativar Radar")
                     }
                     if (reading || floating) OutlinedButton(stop, Modifier.fillMaxWidth()) { Text("Encerrar sessão") }
                 }
@@ -123,7 +127,7 @@ private fun Home(updates: UpdateControls, start: () -> Unit, stop: () -> Unit) {
                     Text("Definições salvas", color = amber)
                     Text(areas.size.toString(), style = MaterialTheme.typography.displaySmall)
                     val fields = areas.flatMap { it.outputs() }
-                    Text("Texto   " + fields.count { it.text } + "     Imagem   " + fields.count { !it.text }, color = mint)
+                    Text("Texto   " + fields.count { it.text && it.listMode == null } + "   Imagem   " + fields.count { !it.text } + "   Listas   " + fields.count { it.text && it.listMode != null }, color = mint)
                 }
             }
             if (wide) Row(horizontalArrangement = gap) {
@@ -144,12 +148,69 @@ private fun Home(updates: UpdateControls, start: () -> Unit, stop: () -> Unit) {
                         Text(area.box.w.toString() + " × " + area.box.h + " px   ·   " +
                             if (area.width > area.height) "Paisagem" else "Retrato", fontSize = 13.sp)
                     }
-                    Text(if (!area.children.isNullOrEmpty()) "Campos · " + area.outputs().size else if (area.text) "Texto" else "Imagem", color = mint)
+                    Text(if (area.grid != null) "Elementos · " + area.grid.count else if (!area.children.isNullOrEmpty()) "Campos · " + area.outputs().size else if (area.text) "Texto" else "Imagem", color = mint)
                 }
             }
         }
         UpdateRow(updates)
         Text("Radar HDV   ·   v" + updates.version, Modifier.padding(vertical = 16.dp), color = mint)
+    }
+}
+
+@Composable
+private fun History() {
+    val context = LocalContext.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var offset by rememberSaveable { mutableIntStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var records by remember { mutableStateOf<List<SavedRecord>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val scroll = rememberLazyListState()
+    LaunchedEffect(query,offset,refresh) {
+        failed = false
+        records = null
+        delay(180)
+        try {
+            records = withContext(Dispatchers.IO) {
+                RecordStore(context).use { it.search(query,offset) }
+            }
+            scroll.scrollToItem(0)
+        } catch (error: android.database.SQLException) {
+            failed = true
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(query,{ query = it; offset = 0 },Modifier.weight(1f),
+            label = { Text("Item, área ou preço") },singleLine = true)
+        TextButton({ refresh++ }) { Text("Atualizar") }
+    }
+    val data = records
+    when {
+        failed -> Text("Falha ao consultar registros. Toque em Atualizar.",color = amber)
+        data == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        data.isEmpty() -> Text(if (query.isBlank()) "Abra Treinar, permita o registro de uma área e salve a primeira leitura."
+            else "Nenhum registro encontrado.")
+        else -> LazyColumn(state = scroll,verticalArrangement = gap,contentPadding = PaddingValues(bottom = 18.dp)) {
+            items(data.take(5)) { record ->
+                Block {
+                    Text(record.body.substringBefore('\n'), color = mint, fontSize = 13.sp)
+                    for (bytes in listOfNotNull(record.item,record.ingredients)) {
+                        val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap() }
+                        if (bitmap != null) Image(bitmap,"Recorte salvo",Modifier.heightIn(max=170.dp).widthIn(max=480.dp))
+                    }
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(record.body.substringAfter('\n'))
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton({ offset -= 5 },enabled = offset > 0) { Text("Anterior") }
+                    Text("Página " + (offset/5+1),Modifier.padding(top=12.dp))
+                    TextButton({ offset += 5 },enabled = data.size > 5) { Text("Próxima") }
+                }
+            }
+        }
     }
 }
 
@@ -180,7 +241,7 @@ private fun Preferences(updates: UpdateControls) {
                     }, { Text("$ms ms") })
                 }
             }
-            Text("Os recortes ficam na memória. Áreas, regex e correções aplicadas ficam salvas no aparelho.")
+            Text("As prévias ficam na memória. Registros, miniaturas selecionadas, áreas e correções ficam no aparelho.")
         }
         Block {
             Text("Atualizações", color = mint)
